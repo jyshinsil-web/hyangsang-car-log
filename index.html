@@ -3133,11 +3133,17 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       '<div style="padding:4px 0 8px;">' +
         '<p style="margin:0;font-size:15px;font-weight:800;color:var(--text);">저장된 운행 이력 ' + tripCnt + '건을 모두 삭제할까요?</p>' +
         '<p style="margin:10px 0 0;font-size:12.5px;line-height:1.5;color:#991B1B;background:#FEF2F2;border:1px solid #FCA5A5;border-radius:10px;padding:9px 11px;">삭제된 운행 기록과 주행거리·비용 이력은 되돌릴 수 없습니다. <b>차량 목록(1234·4567·7854)과 예약 현황은 그대로 유지</b>됩니다.</p>' +
+        '<div class="field" style="margin-top:12px;">' +
+          '<label for="resetHistPin">차량부장 비밀번호 (4자리)</label>' +
+          '<input id="resetHistPin" type="password" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="비밀번호 입력">' +
+        '</div>' +
+        '<p class="form-err" id="resetHistErr" hidden></p>' +
       '</div>' +
       '<div style="display:flex;gap:8px;margin-top:10px;">' +
         '<button type="button" class="btn" data-act="sheet-close" style="flex:1;">닫기</button>' +
         '<button type="button" class="btn" data-act="reset-history-confirm" style="flex:1;background:#DC2626;color:#FFFFFF;border-color:#DC2626;font-weight:800;">전체 이력 초기화</button>' +
       '</div>';
+    setTimeout(function () { var el = $('resetHistPin'); if (el) el.focus(); }, 60);
   }
   function findDriverPhoneForTrip(t) {
     if (!t) return '';
@@ -4124,6 +4130,13 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           break;
         }
         case 'reset-history-confirm': {
+          var rhPinEl = $('resetHistPin');
+          var rhErrEl = $('resetHistErr');
+          var rhVal = rhPinEl ? String(rhPinEl.value || '').trim() : '';
+          if (rhVal !== MANAGER_PIN) {
+            if (rhErrEl) { rhErrEl.textContent = '비밀번호가 맞지 않습니다.'; rhErrEl.hidden = false; }
+            break;
+          }
           var prevCnt = state.trips.length;
           lsKeys(PREFIX_TRIP).forEach(function (k) { lsRemove(k); });
           state.trips = [];
