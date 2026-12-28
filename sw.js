@@ -6,7 +6,7 @@
  *  · 구글 시트(Apps Script) 같은 다른 주소(origin) 요청은 건드리지 않습니다.
  *  · 상대 경로만 사용하므로 GitHub Pages 하위 경로(/vehicle-log/)에서도 그대로 동작합니다.
  */
-const CACHE = 'vehicle-log-v4';
+const CACHE = 'vehicle-log-v5';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './start-notice.mp3'];
 
 self.addEventListener('install', (event) => {

@@ -3815,13 +3815,15 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 
     var html = '<div class="detail-hero"><p class="detail-driver">' + esc(t.driver) + '</p><p class="detail-sub">' + esc(distLabel) + ' · ' + esc(subBits.join(' · ')) + '</p></div>' +
       '<dl class="dl">' + rows + '</dl>';
-    if (s.confirm === 'trip') {
-      html += '<div class="confirm-box"><p>이 운행 기록을 삭제할까요?<br>삭제한 기록은 되돌릴 수 없습니다.</p>' +
-        '<div class="sheet-actions"><button type="button" class="btn" data-act="sheet-cancel-confirm">취소</button>' +
-        '<button type="button" class="btn danger" data-act="trip-delete-confirm">삭제</button></div></div>';
-    } else {
-      html += '<div class="sheet-actions"><button type="button" class="btn" data-act="trip-edit">수정</button>' +
-        '<button type="button" class="btn danger" data-act="trip-delete">삭제</button></div>';
+    if (IS_ADMIN_MODE && isMgrUnlocked()) {
+      if (s.confirm === 'trip') {
+        html += '<div class="confirm-box"><p>이 운행 기록을 삭제할까요?<br>삭제한 기록은 되돌릴 수 없습니다.</p>' +
+          '<div class="sheet-actions"><button type="button" class="btn" data-act="sheet-cancel-confirm">취소</button>' +
+          '<button type="button" class="btn danger" data-act="trip-delete-confirm">삭제</button></div></div>';
+      } else {
+        html += '<div class="sheet-actions"><button type="button" class="btn" data-act="trip-edit">수정</button>' +
+          '<button type="button" class="btn danger" data-act="trip-delete">삭제</button></div>';
+      }
     }
     els.sheetBody.innerHTML = html;
   }
@@ -4651,9 +4653,18 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         case 'hist-status': state.histStatus = el.getAttribute('data-status'); renderHistory(); break;
         case 'export-csv': if (IS_ADMIN_MODE) exportCsv(); break;
         case 'trip-open': openSheet({ type: 'trip', id: el.getAttribute('data-trip') }); break;
-        case 'trip-edit': if (state.sheet) { state.sheet = { type: 'edit', id: state.sheet.id }; renderSheet(); } break;
-        case 'trip-delete': if (state.sheet) { state.sheet.confirm = 'trip'; renderSheet(); } break;
-        case 'trip-delete-confirm': if (state.sheet) deleteTrip(state.sheet.id); break;
+        case 'trip-edit':
+          if (!IS_ADMIN_MODE || !isMgrUnlocked()) { toast('관리자 전용 기능입니다.'); break; }
+          if (state.sheet) { state.sheet = { type: 'edit', id: state.sheet.id }; renderSheet(); }
+          break;
+        case 'trip-delete':
+          if (!IS_ADMIN_MODE || !isMgrUnlocked()) { toast('관리자 전용 기능입니다.'); break; }
+          if (state.sheet) { state.sheet.confirm = 'trip'; renderSheet(); }
+          break;
+        case 'trip-delete-confirm':
+          if (!IS_ADMIN_MODE || !isMgrUnlocked()) { toast('관리자 전용 기능입니다.'); break; }
+          if (state.sheet) deleteTrip(state.sheet.id);
+          break;
         case 'sheet-cancel-confirm': if (state.sheet) { state.sheet.confirm = null; renderSheet(); } break;
         case 'close-sheet': closeSheet(); break;
         case 'close-start-popup': closeStartPopup(); break;
