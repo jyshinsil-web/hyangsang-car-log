@@ -1093,7 +1093,10 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   var PREFIX_CAR = 'vlog_car_';
   var PREFIX_TRIP = 'vlog_trip_';
   var PREFIX_RES = 'vlog_res_';
+  var PREFIX_MAINT = 'vlog_maint_';
   var PREFIX_ODO = 'vlog_last_odo_';
+  var KEY_MAINT_SNOOZE = 'vlog_maint_snooze';
+  var MANAGER_PHONE_DIGITS = '01071891538';
   var KEY_DRIVER = 'vlog_last_driver';
   var KEY_RESERVER = 'vlog_last_reserver';
   var KEY_WEB_BASE = 'vlog_web_base';
@@ -2186,7 +2189,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     renderTabs();
     if (tab === 'reserve') renderReservations();
     if (tab === 'history') renderHistory();
-    if (tab === 'manage') { renderManage(); }
+    if (tab === 'manage') { renderManage(); maybeShowMaintAlert(); }
     window.scrollTo({ top: 0 });
   }
   function pickCar(carId) {
@@ -2783,6 +2786,96 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   }
 
   /* ---------- 관리 ---------- */
+  function loadMaintList() {
+    return lsKeys(PREFIX_MAINT).map(function (k) {
+      var o = lsGetJson(k, null);
+      return o && o.id ? o : null;
+    }).filter(Boolean).sort(function (a, b) {
+      var ad = a.next_date || '9999-99-99';
+      var bd = b.next_date || '9999-99-99';
+      return ad.localeCompare(bd);
+    });
+  }
+  function saveMaintItem(item) {
+    lsSetJson(PREFIX_MAINT + item.id, item);
+  }
+  function deleteMaintItem(id) {
+    lsRemove(PREFIX_MAINT + id);
+  }
+  function maintDaysLeft(dateStr) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return null;
+    var tStr = ymd(new Date());
+    var tp = tStr.split('-'), np = dateStr.split('-');
+    var tMs = Date.UTC(+tp[0], +tp[1] - 1, +tp[2]);
+    var nMs = Date.UTC(+np[0], +np[1] - 1, +np[2]);
+    return Math.round((nMs - tMs) / 86400000);
+  }
+  function maintDueItems() {
+    return loadMaintList().filter(function (m) {
+      var d = maintDaysLeft(m.next_date);
+      return d !== null && d <= 7;
+    });
+  }
+  function buildMaintSms(items) {
+    var lines = ['[흥덕향상교회 차량 점검 예정 알림]'];
+    items.forEach(function (m) {
+      var d = maintDaysLeft(m.next_date);
+      var tag = d < 0 ? ('기한 ' + (-d) + '일 지남') : (d === 0 ? '오늘 예정' : ('D-' + d));
+      var cObj = state.carsById[m.car_id];
+      var cName = cObj ? cObj.name : (m.car_name || '차량');
+      lines.push('· ' + cName + ' ' + (m.item || '점검') + ' (' + m.next_date + ', ' + tag + ')');
+    });
+    return lines.join('\n');
+  }
+  function maybeShowMaintAlert() {
+    if (!isMgrUnlocked()) return;
+    if (!els.overlay || !els.overlay.hidden) return;
+    var due = maintDueItems();
+    if (!due.length) return;
+    var today = ymd(new Date());
+    if (lsGet(KEY_MAINT_SNOOZE) === today) return;
+    var smsText = buildMaintSms(due);
+    var bodyHtml = due.map(function (m) {
+      var d = maintDaysLeft(m.next_date);
+      var badge = d < 0 ? ('기한 ' + (-d) + '일 지남') : (d === 0 ? '오늘 예정' : ('D-' + d));
+      var cObj = state.carsById[m.car_id];
+      var cName = cObj ? cObj.name : (m.car_name || '차량');
+      return '<div style="text-align:left;padding:6px 8px;margin-top:4px;border-radius:8px;background:#FEF2F2;border:1px solid #FCA5A5;font-size:12.5px;color:#991B1B;">' +
+        '<b>' + esc(cName) + ' · ' + esc(m.item || '점검') + '</b> (' + esc(m.next_date) + ' · ' + esc(badge) + ')' +
+        '</div>';
+    }).join('');
+    lsSet(KEY_MAINT_SNOOZE, today);
+    showNoticePopup('차량 점검 예정 알림', bodyHtml, smsText, '내게 문자 보내기', true, MANAGER_PHONE_DIGITS);
+  }
+  function renderMaintSheet(s) {
+    var existing = s.id ? lsGetJson(PREFIX_MAINT + s.id, null) : null;
+    els.sheetTitle.textContent = existing ? '점검 기록 수정' : '점검 · 소모품 기록 추가';
+    var carOpts = state.cars.map(function (c) {
+      var sel = (existing ? existing.car_id : (state.carId || (state.cars[0] && state.cars[0].id))) === c.id ? ' selected' : '';
+      return '<option value="' + esc(c.id) + '"' + sel + '>' + esc(c.name) + (c.plate ? ' (' + esc(c.plate) + ')' : '') + '</option>';
+    }).join('');
+    var presets = ['엔진오일 교환', '타이어 점검·교체', '브레이크 패드', '에어컨 필터', '배터리 점검', '와이퍼 교체', '정기검사', '기타'];
+    var presetBtns = presets.map(function (p) {
+      return '<button type="button" class="btn small" data-act="maint-preset" data-val="' + esc(p) + '" style="min-height:28px;height:28px;padding:0 8px;font-size:11.5px;">' + esc(p) + '</button>';
+    }).join('');
+    els.sheetBody.innerHTML =
+      '<div class="field"><label for="maintCar">차량</label><select id="maintCar">' + carOpts + '</select></div>' +
+      '<div class="field"><label for="maintItem">점검 · 소모품 항목</label>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;">' + presetBtns + '</div>' +
+        '<input id="maintItem" type="text" maxlength="40" placeholder="예: 엔진오일 교환" value="' + esc(existing ? (existing.item || '') : '') + '"></div>' +
+      '<div class="cost-grid">' +
+        '<div class="field"><label for="maintLast">최근 점검일</label><input id="maintLast" type="date" value="' + esc(existing ? (existing.last_date || ymd(new Date())) : ymd(new Date())) + '"></div>' +
+        '<div class="field"><label for="maintNext">다음 점검 예정일</label><input id="maintNext" type="date" value="' + esc(existing ? (existing.next_date || '') : '') + '"></div>' +
+      '</div>' +
+      '<div class="field"><label for="maintOdo">점검 시 주행거리 km (선택)</label><input id="maintOdo" type="text" inputmode="decimal" placeholder="예: 52000" value="' + esc(existing && existing.odo ? existing.odo : '') + '"></div>' +
+      '<div class="field"><label for="maintMemo">메모 (선택)</label><textarea id="maintMemo" rows="2" maxlength="200" placeholder="예: 합성유 교체, 공업사 이름">' + esc(existing ? (existing.memo || '') : '') + '</textarea></div>' +
+      '<p class="form-err" id="maintErr" hidden></p>' +
+      '<div class="sheet-actions">' +
+        (existing ? '<button type="button" class="btn danger" data-act="maint-delete" data-id="' + esc(existing.id) + '">삭제</button>' : '<button type="button" class="btn" data-act="close-sheet">취소</button>') +
+        '<button type="button" class="btn key" data-act="maint-save" data-id="' + esc(existing ? existing.id : '') + '">저장</button>' +
+      '</div>';
+  }
+
   function renderManage() {
     var managePanel = $('tab-manage');
     var gate = $('manageLockGate');
@@ -3013,6 +3106,54 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         forceBox.style.cssText = 'margin:0 0 10px;';
         forceBox.innerHTML = htmlParts.join('');
       }
+    }
+
+    var maintBox = $('maintBox');
+    if (!maintBox && els.carList && els.carList.parentNode) {
+      maintBox = document.createElement('div');
+      maintBox.id = 'maintBox';
+      maintBox.style.cssText = 'margin:12px 0 4px;padding:12px;border-radius:12px;background:var(--fill);border:1px solid var(--line);';
+      els.carList.parentNode.appendChild(maintBox);
+    }
+    if (maintBox) {
+      var mList = loadMaintList();
+      var mDue = maintDueItems();
+      var mRows = mList.length ? mList.map(function (m) {
+        var d = maintDaysLeft(m.next_date);
+        var cObj = state.carsById[m.car_id];
+        var cName = cObj ? cObj.name : (m.car_name || '차량');
+        var badgeHtml = '';
+        if (d !== null) {
+          if (d < 0) badgeHtml = '<span style="font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;background:#FEF2F2;color:#DC2626;border:1px solid #FCA5A5;">+' + (-d) + '일 지남</span>';
+          else if (d === 0) badgeHtml = '<span style="font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;background:#FEF2F2;color:#DC2626;border:1px solid #FCA5A5;">오늘</span>';
+          else if (d <= 7) badgeHtml = '<span style="font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;background:#FFF7ED;color:#C2410C;border:1px solid #FDBA74;">D-' + d + '</span>';
+          else badgeHtml = '<span style="font-size:11px;font-weight:700;padding:2px 6px;border-radius:6px;background:var(--card);color:var(--quiet);border:1px solid var(--line);">D-' + d + '</span>';
+        }
+        var metaBits = [];
+        if (m.last_date) metaBits.push('최근 ' + m.last_date);
+        if (m.next_date) metaBits.push('예정 ' + m.next_date);
+        if (m.odo) metaBits.push(fmtKm(m.odo) + 'km');
+        return '<button type="button" data-act="maint-edit" data-id="' + esc(m.id) + '" style="width:100%;text-align:left;background:transparent;border:none;border-top:1px solid var(--line);padding:9px 2px;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font:inherit;color:var(--text);">' +
+          '<div style="min-width:0;">' +
+            '<p style="margin:0;font-size:13px;font-weight:800;">' + esc(cName) + ' · ' + esc(m.item || '점검') + '</p>' +
+            '<p style="margin:2px 0 0;font-size:11.5px;color:var(--quiet);">' + esc(metaBits.join(' · ') || '날짜 미기재') + '</p>' +
+          '</div>' +
+          '<div style="flex:none;">' + badgeHtml + '</div>' +
+        '</button>';
+      }).join('') : '<p style="margin:8px 0 0;font-size:12.5px;color:var(--quiet);">등록된 점검·소모품 기록이 없습니다.</p>';
+      var mAlertBar = mDue.length
+        ? '<div style="margin:8px 0 4px;padding:8px 10px;border-radius:10px;background:#FEF2F2;border:1px solid #FCA5A5;display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+            '<span style="font-size:12px;font-weight:800;color:#991B1B;">점검 예정 · 도래 ' + mDue.length + '건</span>' +
+            (IS_WEB
+              ? '<a class="btn small" href="sms:' + MANAGER_PHONE_DIGITS + '?&body=' + encodeURIComponent(buildMaintSms(mDue)) + '" style="flex:none;height:28px;padding:0 9px;background:#DC2626;color:#FFFFFF;border:none;border-radius:7px;font-size:11.5px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;">내게 문자</a>'
+              : '<button type="button" class="btn small" data-act="maint-alert-now" style="flex:none;height:28px;padding:0 9px;background:#DC2626;color:#FFFFFF;border:none;border-radius:7px;font-size:11.5px;font-weight:800;">알림 보기</button>') +
+          '</div>'
+        : '';
+      maintBox.innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+          '<p style="margin:0;font-size:13.5px;font-weight:800;color:var(--text);">정비 · 소모품 점검 (' + mList.length + '건)</p>' +
+          '<button type="button" class="btn small key" data-act="maint-add" style="flex:none;height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:800;">+ 기록 추가</button>' +
+        '</div>' + mAlertBar + mRows;
     }
 
     var mgrPhoneBox = $('managerPhoneBox');
@@ -3277,6 +3418,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     else if (s.type === 'resetres') renderResetResSheet();
     else if (s.type === 'manager') renderManagerSheet();
     else if (s.type === 'mgrpin') renderMgrPinSheet();
+    else if (s.type === 'maint') renderMaintSheet(s);
     els.sheetBody.scrollTop = 0;
   }
   var MANAGER_PIN = '1538';
@@ -4180,6 +4322,48 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           break;
         }
         case 'manager-contact': openSheet({ type: 'manager' }); break;
+        case 'maint-add': openSheet({ type: 'maint', id: '' }); break;
+        case 'maint-edit': openSheet({ type: 'maint', id: el.getAttribute('data-id') || '' }); break;
+        case 'maint-preset': {
+          var mi = $('maintItem');
+          if (mi) mi.value = el.getAttribute('data-val') || '';
+          break;
+        }
+        case 'maint-save': {
+          var mid = el.getAttribute('data-id') || ('mt-' + Date.now().toString(36));
+          var mCarId = $('maintCar') ? $('maintCar').value : '';
+          var mItem = $('maintItem') ? $('maintItem').value.trim() : '';
+          var mLast = $('maintLast') ? $('maintLast').value : '';
+          var mNext = $('maintNext') ? $('maintNext').value : '';
+          var mOdo = $('maintOdo') ? $('maintOdo').value.replace(/[^0-9.]/g, '') : '';
+          var mMemo = $('maintMemo') ? $('maintMemo').value.trim() : '';
+          var mErr = $('maintErr');
+          if (!mItem) { if (mErr) { mErr.textContent = '점검·소모품 항목을 입력해 주세요.'; mErr.hidden = false; } break; }
+          var mCarObj = state.carsById[mCarId];
+          saveMaintItem({
+            id: mid, car_id: mCarId, car_name: mCarObj ? mCarObj.name : '',
+            item: mItem, last_date: mLast, next_date: mNext, odo: mOdo, memo: mMemo, updated_at: nowDTs()
+          });
+          lsRemove(KEY_MAINT_SNOOZE);
+          closeSheet();
+          renderManage();
+          maybeShowMaintAlert();
+          toast('점검 기록을 저장했습니다.');
+          break;
+        }
+        case 'maint-delete': {
+          var delId = el.getAttribute('data-id') || '';
+          if (delId) deleteMaintItem(delId);
+          closeSheet();
+          renderManage();
+          toast('점검 기록을 삭제했습니다.');
+          break;
+        }
+        case 'maint-alert-now': {
+          lsRemove(KEY_MAINT_SNOOZE);
+          maybeShowMaintAlert();
+          break;
+        }
         case 'mgr-unlock-ask': openSheet({ type: 'mgrpin' }); break;
         case 'mgr-unlock-submit': {
           var pinEl = $('mgrPinInput');
