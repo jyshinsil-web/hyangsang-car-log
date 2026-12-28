@@ -2539,6 +2539,29 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     if (trip) return { ok: false, error: '지금 운행 중인 차량입니다 (' + trip.driver + ' · ' + fmtClock(trip.start_time) + ' 출발). 반납 후 예약해 주세요.' };
     return { ok: true, start: start, end: end };
   }
+  function freeRangesText(carId, day) {
+    if (!carId || !day) return '';
+    var list = activeResOnDay(day, false).filter(function (r) { return r.car_id === carId; });
+    var act = activeTripFor(carId);
+    if (act) {
+      var actStartDay = String(act.start_time || '').slice(0, 10);
+      var todayDay = ymd(new Date());
+      if (actStartDay && day >= actStartDay && day <= todayDay) {
+        list.push({ start_time: act.start_time, end_time: day + ' 23:59' });
+      }
+    }
+    var windows = list.map(function (r) { return resDayWindow(r, day); }).filter(Boolean).sort(function (a, b) { return a.start - b.start; });
+    var free = [];
+    var cursor = 0;
+    windows.forEach(function (w) {
+      if (w.start > cursor) free.push(minToHHMM(cursor) + '~' + minToHHMM(w.end > w.start ? w.start : cursor));
+      if (w.end > cursor) cursor = w.end;
+    });
+    if (cursor < 1440) free.push(minToHHMM(cursor) + '~24:00');
+    if (!free.length) return '전체 가능 시간 없음';
+    if (free.length === 1 && free[0] === '00:00~24:00') return '종일 가능 (00:00~24:00)';
+    return '전체 가능: ' + free.join(', ');
+  }
   function updateResHint() {
     var hint = $('resHint');
     if (!hint) return;
@@ -2546,12 +2569,14 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     var start = combineDT(f.date, f.start), end = combineDT(f.endDate || f.date, f.end);
     var allBtn = $('resAllDayBtn');
     if (allBtn) allBtn.setAttribute('aria-pressed', (f.start === '00:00' && f.end === '23:59') ? 'true' : 'false');
-    if (!start || !end || end <= start) { hint.textContent = '종료 일시는 시작 일시보다 늦어야 합니다.'; hint.className = 'res-hint bad'; return; }
+    var dayFree = f.date ? freeRangesText(f.carId, f.date) : '';
+    var suffix = dayFree ? ' · ' + dayFree : '';
+    if (!start || !end || end <= start) { hint.textContent = '종료 일시는 시작 일시보다 늦어야 합니다.' + suffix; hint.className = 'res-hint bad'; return; }
     var conflict = findConflictReservation(f.carId, start, end);
-    if (conflict) { hint.textContent = '이미 예약 있음: ' + conflict.reserver + ' · ' + compactRange(conflict.start_time, conflict.end_time); hint.className = 'res-hint bad'; return; }
+    if (conflict) { hint.textContent = '이미 예약 있음: ' + conflict.reserver + ' · ' + compactRange(conflict.start_time, conflict.end_time) + suffix; hint.className = 'res-hint bad'; return; }
     var trip = ongoingTripForSlot(f.carId, start, end);
-    if (trip) { hint.textContent = '지금 운행 중인 차량입니다 (' + trip.driver + ' · ' + fmtClock(trip.start_time) + ' 출발)'; hint.className = 'res-hint bad'; return; }
-    hint.textContent = '예약 가능: ' + compactRange(start, end);
+    if (trip) { hint.textContent = '지금 운행 중인 차량입니다 (' + trip.driver + ' · ' + fmtClock(trip.start_time) + ' 출발)' + suffix; hint.className = 'res-hint bad'; return; }
+    hint.textContent = dayFree || ('예약 가능: ' + compactRange(start, end));
     hint.className = 'res-hint';
   }
   function handleResSubmit(e) {
