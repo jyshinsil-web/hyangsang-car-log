@@ -2866,7 +2866,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       '<div class="field"><label for="maintCar">차량</label><select id="maintCar">' + carOpts + '</select></div>' +
       '<div class="field"><label for="maintItem">점검 · 소모품 항목</label>' +
         '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;">' + presetBtns + '</div>' +
-        '<input id="maintItem" type="text" maxlength="40" placeholder="예: 엔진오일 교환" value="' + esc(existing ? (existing.item || '') : '') + '"></div>' +
+        '<input id="maintItem" type="text" maxlength="200" placeholder="직접 입력하거나 위 버튼 선택 (예: 엔진오일 교환, 에어컨 필터)" value="' + esc(existing ? (existing.item || '') : '') + '"></div>' +
       '<div class="cost-grid">' +
         '<div class="field"><label for="maintLast">최근 점검일</label><input id="maintLast" type="date" value="' + esc(existing ? (existing.last_date || ymd(new Date())) : ymd(new Date())) + '"></div>' +
         '<div class="field"><label for="maintNext">다음 점검 예정일</label><input id="maintNext" type="date" value="' + esc(existing ? (existing.next_date || '') : '') + '"></div>' +
