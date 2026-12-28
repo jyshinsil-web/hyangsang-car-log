@@ -373,6 +373,28 @@ input[type=datetime-local]::-webkit-date-and-time-value { text-align: left; }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--ground); padding-bottom: env(safe-area-inset-bottom); }
 .tabbar-inner { max-width: 720px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 8px; }
 .tabbar-inner.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+.stats-report-card { margin: 10px 0 12px; padding: 12px; display: grid; gap: 10px; }
+.stats-report-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.stats-period-bar { display: flex; align-items: center; gap: 4px; }
+.stats-period-bar .btn.small { min-height: 30px; height: 30px; padding: 0 9px; font-size: 12.5px; }
+.stats-period-bar .btn.small[aria-pressed="true"] { background: #1D4ED8; color: #FFFFFF; border-color: #1D4ED8; }
+.stats-period-lbl { font-size: 13px; font-weight: 800; color: var(--text); min-width: 78px; text-align: center; }
+.stats-table-wrap { overflow-x: auto; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.stats-table th, .stats-table td { padding: 7px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.stats-table th { font-size: 11.5px; font-weight: 800; color: var(--quiet); }
+.stats-table tfoot td { border-bottom: none; border-top: 2px solid var(--line); background: var(--fill); }
+.stats-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stats-export-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stats-export-row .btn.small { width: 100%; min-height: 38px; font-weight: 800; }
+.print-only { display: none; }
+@media print {
+  .tabbar, .topbar, .no-print, .manage-card, .qr-card, .sync-card, #managerPhoneBox, #resetHistoryBox, #resetResBox, #activeForceBox, .toast { display: none !important; }
+  .print-only { display: block !important; }
+  body, .app, .sheet { background: #FFFFFF !important; color: #111827 !important; padding: 0 !important; }
+  .card { box-shadow: none !important; border: 1px solid #D1D5DB !important; }
+}
 .tab-manager { color: #15803D; }
 @media (prefers-color-scheme: dark) { .tab-manager { color: #4ADE80; } }
 .manager-phone-num {
@@ -2771,11 +2793,88 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     var memoCnt = attention.filter(function (t) { return hasPostMemo(t); }).length;
     var monthNum = Number(monthKey.slice(5, 7));
 
+    if (!state.statsMonth) state.statsMonth = monthKey;
+    var sMonth = state.statsMonth;
+    var sAll = !!state.statsAll;
+    var statsTrips = sAll
+      ? state.trips.slice()
+      : state.trips.filter(function (t) { return (t.start_time || '').slice(0, 7) === sMonth; });
+    var statsDone = statsTrips.filter(function (t) { return t.status === 'done'; });
+    var sKm = 0, sFuel = 0, sOther = 0;
+    statsDone.forEach(function (t) {
+      sKm += Number(t.distance) || 0;
+      sFuel += Number(t.fuel_cost) || 0;
+      sOther += Number(t.other_cost) || 0;
+    });
+    sKm = round1(sKm);
+    var sActive = statsTrips.length - statsDone.length;
+    var attention = statsTrips.filter(needsAttention);
+    var preCnt = attention.filter(hasPreIssue).length;
+    var memoCnt = attention.filter(function (t) { return hasPostMemo(t); }).length;
+    var periodLabel = sAll ? '전체 기간' : (Number(sMonth.slice(0, 4)) + '년 ' + Number(sMonth.slice(5, 7)) + '월');
+
     els.statGrid.innerHTML =
-      '<div class="card stat"><p class="stat-label">이번 달 총 주행거리</p><p class="stat-num">' + esc(fmtKm(totalKm)) + '<span class="unit">km</span></p><p class="stat-sub">' + monthNum + '월 · 완료 ' + doneTrips.length + '건</p></div>' +
-      '<div class="card stat"><p class="stat-label">이번 달 운행 건수</p><p class="stat-num">' + monthTrips.length + '<span class="unit">건</span></p><p class="stat-sub">완료 ' + doneTrips.length + (activeCount ? ' · 운행 중 ' + activeCount : '') + '</p></div>' +
-      '<div class="card stat"><p class="stat-label">이번 달 주유·비용</p><p class="stat-num">' + esc(fmtInt(fuelSum + otherSum)) + '<span class="unit">원</span></p><p class="stat-sub">주유 ' + esc(fmtInt(fuelSum)) + ' · 기타 ' + esc(fmtInt(otherSum)) + '</p></div>' +
+      '<div class="card stat"><p class="stat-label">' + esc(sAll ? '전체 총 주행거리' : Number(sMonth.slice(5, 7)) + '월 총 주행거리') + '</p><p class="stat-num">' + esc(fmtKm(sKm)) + '<span class="unit">km</span></p><p class="stat-sub">' + esc(periodLabel) + ' · 완료 ' + statsDone.length + '건</p></div>' +
+      '<div class="card stat"><p class="stat-label">' + esc(sAll ? '전체 운행 건수' : Number(sMonth.slice(5, 7)) + '월 운행 건수') + '</p><p class="stat-num">' + statsTrips.length + '<span class="unit">건</span></p><p class="stat-sub">완료 ' + statsDone.length + (sActive ? ' · 운행 중 ' + sActive : '') + '</p></div>' +
+      '<div class="card stat"><p class="stat-label">' + esc(sAll ? '전체 주유·비용' : Number(sMonth.slice(5, 7)) + '월 주유·비용') + '</p><p class="stat-num">' + esc(fmtInt(sFuel + sOther)) + '<span class="unit">원</span></p><p class="stat-sub">주유 ' + esc(fmtInt(sFuel)) + ' · 기타 ' + esc(fmtInt(sOther)) + '</p></div>' +
       '<div class="card stat"><p class="stat-label">점검 필요</p><p class="stat-num">' + attention.length + '<span class="unit">건</span></p><p class="stat-sub">' + (attention.length ? '이상 있음 ' + preCnt + ' · 메모 ' + memoCnt : '없음') + '</p></div>';
+
+    var statsCard = $('statsReportCard');
+    if (!statsCard && els.statGrid && els.statGrid.parentNode) {
+      statsCard = document.createElement('section');
+      statsCard.id = 'statsReportCard';
+      statsCard.className = 'card stats-report-card';
+      els.statGrid.parentNode.insertBefore(statsCard, els.statGrid.nextSibling);
+    }
+    if (statsCard) {
+      var perCar = {};
+      state.cars.forEach(function (c) {
+        perCar[c.id] = { name: c.name, plate: c.plate || '', cnt: 0, done: 0, km: 0, fuel: 0, other: 0 };
+      });
+      statsTrips.forEach(function (t) {
+        if (!perCar[t.car_id]) perCar[t.car_id] = { name: carNameFor(t), plate: '', cnt: 0, done: 0, km: 0, fuel: 0, other: 0 };
+        var row = perCar[t.car_id];
+        row.cnt++;
+        if (t.status === 'done') {
+          row.done++;
+          row.km = round1(row.km + (Number(t.distance) || 0));
+          row.fuel += Number(t.fuel_cost) || 0;
+          row.other += Number(t.other_cost) || 0;
+        }
+      });
+      var carRowsHtml = Object.keys(perCar).map(function (cid) {
+        var r = perCar[cid];
+        var tot = r.fuel + r.other;
+        return '<tr>' +
+          '<td><b>' + esc(r.name) + '</b></td>' +
+          '<td class="num">' + r.cnt + '건</td>' +
+          '<td class="num">' + esc(fmtKm(r.km)) + '</td>' +
+          '<td class="num">' + esc(fmtInt(tot)) + '</td>' +
+        '</tr>';
+      }).join('');
+      statsCard.innerHTML =
+        '<div class="stats-report-head">' +
+          '<h2 class="card-title" style="margin:0;">차량별 운행 통계</h2>' +
+          '<div class="stats-period-bar no-print">' +
+            '<button type="button" class="btn small" data-act="stats-prev" aria-label="이전 달">‹</button>' +
+            '<span class="stats-period-lbl">' + esc(periodLabel) + '</span>' +
+            '<button type="button" class="btn small" data-act="stats-next" aria-label="다음 달">›</button>' +
+            '<button type="button" class="btn small" data-act="stats-all" aria-pressed="' + String(sAll) + '">' + (sAll ? '월별' : '전체') + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<p class="print-only" style="margin:4px 0 8px;font-size:12px;color:#374151;">흥덕향상교회 차량 운행 통계 · 기간: ' + esc(periodLabel) + '</p>' +
+        '<div class="stats-table-wrap">' +
+          '<table class="stats-table">' +
+            '<thead><tr><th>차량</th><th class="num">운행</th><th class="num">거리(km)</th><th class="num">비용(원)</th></tr></thead>' +
+            '<tbody>' + carRowsHtml + '</tbody>' +
+            '<tfoot><tr><td><b>합계</b></td><td class="num"><b>' + statsTrips.length + '건</b></td><td class="num"><b>' + esc(fmtKm(sKm)) + '</b></td><td class="num"><b>' + esc(fmtInt(sFuel + sOther)) + '</b></td></tr></tfoot>' +
+          '</table>' +
+        '</div>' +
+        '<div class="stats-export-row no-print">' +
+          '<button type="button" class="btn small" data-act="stats-csv">통계 CSV 저장</button>' +
+          '<button type="button" class="btn small key" data-act="stats-print">인쇄 / PDF</button>' +
+        '</div>';
+    }
 
     els.carList.innerHTML = state.cars.map(function (c) {
       var nTrips = 0;
@@ -4018,6 +4117,65 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           try { if (window.sessionStorage) window.sessionStorage.removeItem('vlog_mgr_unlocked'); } catch (e) {}
           renderManage();
           toast('연락처를 다시 잠갔습니다.');
+          break;
+        }
+        case 'stats-prev': {
+          var sm = state.statsMonth || nowDT().slice(0, 7);
+          state.statsMonth = shiftMonth(sm, -1);
+          state.statsAll = false;
+          renderManage();
+          break;
+        }
+        case 'stats-next': {
+          var smn = state.statsMonth || nowDT().slice(0, 7);
+          state.statsMonth = shiftMonth(smn, 1);
+          state.statsAll = false;
+          renderManage();
+          break;
+        }
+        case 'stats-all': {
+          state.statsAll = !state.statsAll;
+          renderManage();
+          break;
+        }
+        case 'stats-csv': {
+          var expAll = !!state.statsAll;
+          var expMonth = state.statsMonth || nowDT().slice(0, 7);
+          var expLabel = expAll ? '전체기간' : expMonth;
+          var expTrips = expAll ? state.trips.slice() : state.trips.filter(function (t) { return (t.start_time || '').slice(0, 7) === expMonth; });
+          var byCar = {};
+          state.cars.forEach(function (c) { byCar[c.id] = { name: c.name, plate: c.plate || '', cnt: 0, km: 0, fuel: 0, other: 0 }; });
+          expTrips.forEach(function (t) {
+            if (!byCar[t.car_id]) byCar[t.car_id] = { name: carNameFor(t), plate: '', cnt: 0, km: 0, fuel: 0, other: 0 };
+            var r = byCar[t.car_id]; r.cnt++;
+            if (t.status === 'done') { r.km = round1(r.km + (Number(t.distance) || 0)); r.fuel += Number(t.fuel_cost) || 0; r.other += Number(t.other_cost) || 0; }
+          });
+          var csvLines = [
+            ['흥덕향상교회 차량 운행 통계', expLabel].map(csvCell).join(','),
+            '',
+            ['차량', '차량번호', '운행건수', '주행거리(km)', '주유/충전비(원)', '주차/통행료(원)', '합계비용(원)'].map(csvCell).join(',')
+          ];
+          var gCnt = 0, gKm = 0, gFuel = 0, gOther = 0;
+          Object.keys(byCar).forEach(function (cid) {
+            var r = byCar[cid];
+            gCnt += r.cnt; gKm = round1(gKm + r.km); gFuel += r.fuel; gOther += r.other;
+            csvLines.push([r.name, r.plate, r.cnt, r.km, r.fuel, r.other, r.fuel + r.other].map(csvCell).join(','));
+          });
+          csvLines.push(['합계', '', gCnt, gKm, gFuel, gOther, gFuel + gOther].map(csvCell).join(','));
+          csvLines.push('');
+          csvLines.push(['상세 운행 기록'].map(csvCell).join(','));
+          csvLines.push(['차량', '상태', '운전자', '출발시각', '도착시각', '주행거리(km)', '주유/충전비(원)', '주차/통행료(원)', '출발목적', '특이사항'].map(csvCell).join(','));
+          expTrips.forEach(function (t) {
+            csvLines.push([carNameFor(t), t.status === 'done' ? '완료' : '운행중', t.driver || '', t.start_time || '', t.end_time || '', t.distance != null ? t.distance : '', t.fuel_cost || 0, t.other_cost || 0, t.purpose || '', t.post_memo || ''].map(csvCell).join(','));
+          });
+          var csvBlob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+          downloadBlob(csvBlob, '차량운행통계_' + expLabel.replace(/[^0-9a-z가-힣_-]/gi, '') + '.csv');
+          toast('통계 CSV를 저장했습니다.');
+          break;
+        }
+        case 'stats-print': {
+          if (window.print) window.print();
+          else toast('브라우저 인쇄 기능을 사용해 주세요.');
           break;
         }
         case 'car-add': openSheet({ type: 'car', id: null }); break;
