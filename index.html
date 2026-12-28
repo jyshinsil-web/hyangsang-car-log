@@ -2579,6 +2579,16 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     hint.textContent = dayFree || ('예약 가능: ' + compactRange(start, end));
     hint.className = 'res-hint';
   }
+  function formatKrPhone(raw) {
+    var d = String(raw || '').replace(/\D/g, '');
+    if (d.length === 11) return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+    if (d.length === 10) {
+      if (d.slice(0, 2) === '02') return d.slice(0, 2) + '-' + d.slice(2, 6) + '-' + d.slice(6);
+      return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    }
+    if (d.length === 9 && d.slice(0, 2) === '02') return d.slice(0, 2) + '-' + d.slice(2, 5) + '-' + d.slice(5);
+    return String(raw || '').trim();
+  }
   function handleResSubmit(e) {
     if (e) e.preventDefault();
     var f = readResForm();
@@ -2586,7 +2596,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     var errEl = $('resErr');
     if (!v.ok) { showFormErr(errEl, v.error); return; }
     var car = state.carsById[f.carId];
-    var resPhoneRaw = $('resPhone') ? $('resPhone').value.trim() : '';
+    var resPhoneRaw = $('resPhone') ? formatKrPhone($('resPhone').value) : '';
     var resPhoneDigits = resPhoneRaw.replace(/\D/g, '');
     var res = normRes({
       res_id: genId('rs'), car_id: car.id, car_name: car.name, reserver: f.reserver,
@@ -2817,7 +2827,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line);">' +
             '<div style="min-width:0;">' +
               '<p style="margin:0;font-size:13px;font-weight:800;color:var(--text);">' + esc(carNameFor(r)) + ' · ' + esc(r.reserver || '') + '</p>' +
-              '<p style="margin:1px 0 0;font-size:11.5px;color:var(--quiet);">' + esc(compactRange(r.start_time, r.end_time)) + (digits ? ' · ' + esc(r.phone) : '') + '</p>' +
+              '<p style="margin:1px 0 0;font-size:11.5px;color:var(--quiet);">' + esc(compactRange(r.start_time, r.end_time)) + (digits ? ' · ' + esc(formatKrPhone(r.phone)) : '') + '</p>' +
             '</div>' +
             '<div style="flex:none;display:flex;align-items:center;gap:4px;">' + btns + '</div>' +
           '</div>';
