@@ -910,7 +910,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 
     <!-- ===== 예약 탭 ===== -->
     <section class="tab-panel" id="tab-reserve" aria-label="차량 예약" hidden>
-      <section class="card res-check-card">
+      <section class="card res-check-card" hidden>
         <div class="avail-picker">
           <div class="avail-times-3">
             <label class="field"><span class="field-label">날짜</span><span class="date-display-wrap"><span class="date-display-text" id="availDateDisplay"></span><svg class="date-cal-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><input id="availDate" type="date" aria-label="날짜"></span></label>
@@ -1802,17 +1802,21 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     var isToday = sel === today;
     var dayHtml = '<div class="cal-day-head"><p class="cal-day-title">' + esc(fmtDayLabel(sel + ' 00:00') + (isToday ? ' · 오늘' : '')) + '</p>' +
       '<button type="button" class="btn small key" data-act="cal-book">이 날짜로 예약</button></div>';
-    if (!dayRes.length) dayHtml += '<p class="cal-empty">예약이 없습니다.</p>';
+    var grouped = {};
+    dayRes.forEach(function (r) {
+      if (!grouped[r.car_id]) grouped[r.car_id] = [];
+      grouped[r.car_id].push(r);
+    });
+    var carsToShow = state.resFilter === 'all' ? state.cars.slice() : state.cars.filter(function (c) { return c.id === state.resFilter; });
+    dayRes.forEach(function (r) {
+      if (!carsToShow.some(function (c) { return c.id === r.car_id; })) {
+        carsToShow.push(state.carsById[r.car_id] || { id: r.car_id, name: carNameFor(r) });
+      }
+    });
+    if (!carsToShow.length) dayHtml += '<p class="cal-empty">등록된 차량이 없습니다.</p>';
     else {
-      var grouped = {};
-      var order = [];
-      dayRes.forEach(function (r) {
-        if (!grouped[r.car_id]) { grouped[r.car_id] = []; order.push(r.car_id); }
-        grouped[r.car_id].push(r);
-      });
-      dayHtml += '<div class="cal-day-list">' + order.map(function (cid) {
-        var carObj = state.carsById[cid] || { id: cid, name: carNameFor(grouped[cid][0]) };
-        return calCarGroupHtml(carObj, sel, grouped[cid]);
+      dayHtml += '<div class="cal-day-list">' + carsToShow.map(function (carObj) {
+        return calCarGroupHtml(carObj, sel, grouped[carObj.id] || []);
       }).join('') + '</div>';
     }
     els.calDay.innerHTML = dayHtml;
