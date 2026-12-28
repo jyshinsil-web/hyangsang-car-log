@@ -2820,9 +2820,14 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         });
         var rows = upcoming.length ? upcoming.map(function (r) {
           var digits = String(r.phone || '').replace(/\D/g, '');
+          var resName = String(r.reserver || '').trim();
+          var smsBody = '안녕하세요\n흥덕향상교회 차량부장 전재용집사입니다\n' +
+            (resName ? resName + '집사님 ' : '') + compactRange(r.start_time, r.end_time) + ' 차량(' + carNameFor(r) + ') 예약 건\n' +
+            '운행하실 예정이신지 확인 부탁드립니다.\n\n전재용 드림';
+          var smsUrl = 'sms:' + digits + '?&body=' + encodeURIComponent(smsBody);
           var btns = digits
             ? '<a class="btn small" href="tel:' + esc(digits) + '" style="height:30px;padding:0 10px;background:#16A34A;color:#FFFFFF;border:none;border-radius:8px;font-size:12px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;">전화</a>' +
-              '<a class="btn small" href="sms:' + esc(digits) + '" style="height:30px;padding:0 10px;background:#EFF6FF;color:#1D4ED8;border:1.5px solid #BFDBFE;border-radius:8px;font-size:12px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;">문자</a>'
+              '<a class="btn small" href="' + esc(smsUrl) + '" style="height:30px;padding:0 10px;background:#EFF6FF;color:#1D4ED8;border:1.5px solid #BFDBFE;border-radius:8px;font-size:12px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;">문자</a>'
             : '<span style="font-size:11.5px;color:var(--quiet);">번호 없음</span>';
           return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line);">' +
             '<div style="min-width:0;">' +
