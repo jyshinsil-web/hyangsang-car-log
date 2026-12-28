@@ -2855,8 +2855,12 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       return '<option value="' + esc(c.id) + '"' + sel + '>' + esc(c.name) + (c.plate ? ' (' + esc(c.plate) + ')' : '') + '</option>';
     }).join('');
     var presets = ['엔진오일 교환', '타이어 점검·교체', '브레이크 패드', '에어컨 필터', '배터리 점검', '와이퍼 교체', '정기검사', '기타'];
+    var existingItem = existing ? (existing.item || '') : '';
+    var existingParts = existingItem.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     var presetBtns = presets.map(function (p) {
-      return '<button type="button" class="btn small" data-act="maint-preset" data-val="' + esc(p) + '" style="min-height:28px;height:28px;padding:0 8px;font-size:11.5px;">' + esc(p) + '</button>';
+      var on = existingParts.indexOf(p) >= 0;
+      return '<button type="button" class="btn small" data-act="maint-preset" data-val="' + esc(p) + '" style="min-height:28px;height:28px;padding:0 8px;font-size:11.5px;' +
+        (on ? 'background:#EFF6FF;color:#1D4ED8;border-color:#60A5FA;font-weight:800;' : '') + '">' + esc(p) + '</button>';
     }).join('');
     els.sheetBody.innerHTML =
       '<div class="field"><label for="maintCar">차량</label><select id="maintCar">' + carOpts + '</select></div>' +
@@ -4326,7 +4330,22 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         case 'maint-edit': openSheet({ type: 'maint', id: el.getAttribute('data-id') || '' }); break;
         case 'maint-preset': {
           var mi = $('maintItem');
-          if (mi) mi.value = el.getAttribute('data-val') || '';
+          var pv = (el.getAttribute('data-val') || '').trim();
+          if (!mi || !pv) break;
+          var parts = mi.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+          var idx = parts.indexOf(pv);
+          if (idx >= 0) parts.splice(idx, 1);
+          else parts.push(pv);
+          mi.value = parts.join(', ');
+          var allBtns = document.querySelectorAll('[data-act="maint-preset"]');
+          for (var pb = 0; pb < allBtns.length; pb++) {
+            var bv = (allBtns[pb].getAttribute('data-val') || '').trim();
+            var on = parts.indexOf(bv) >= 0;
+            allBtns[pb].style.background = on ? '#EFF6FF' : '';
+            allBtns[pb].style.color = on ? '#1D4ED8' : '';
+            allBtns[pb].style.borderColor = on ? '#60A5FA' : '';
+            allBtns[pb].style.fontWeight = on ? '800' : '';
+          }
           break;
         }
         case 'maint-save': {
