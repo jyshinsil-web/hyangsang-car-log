@@ -2267,6 +2267,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   function renderTabs() {
     var manageBtn = $('tabbtn-manage');
     if (manageBtn) manageBtn.hidden = !IS_ADMIN_MODE;
+    var csvBtn = document.querySelector ? document.querySelector('#tab-history [data-act="export-csv"]') : null;
+    if (csvBtn) csvBtn.hidden = !IS_ADMIN_MODE;
     var tabbarInner = document.querySelector ? document.querySelector('.tabbar-inner') : null;
     if (tabbarInner) tabbarInner.classList.toggle('cols-4', !IS_ADMIN_MODE);
     if (!IS_ADMIN_MODE && state.tab === 'manage') state.tab = 'record';
@@ -4648,7 +4650,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         case 'now-end': els.endTime.value = nowInput(); break;
         case 'hist-car': state.histCar = el.getAttribute('data-car'); renderHistory(); break;
         case 'hist-status': state.histStatus = el.getAttribute('data-status'); renderHistory(); break;
-        case 'export-csv': exportCsv(); break;
+        case 'export-csv': if (IS_ADMIN_MODE) exportCsv(); break;
         case 'trip-open': openSheet({ type: 'trip', id: el.getAttribute('data-trip') }); break;
         case 'trip-edit': if (state.sheet) { state.sheet = { type: 'edit', id: state.sheet.id }; renderSheet(); } break;
         case 'trip-delete': if (state.sheet) { state.sheet.confirm = 'trip'; renderSheet(); } break;
