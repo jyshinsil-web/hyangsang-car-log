@@ -2847,8 +2847,32 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     lsSet(KEY_MAINT_SNOOZE, today);
     showNoticePopup('차량 점검 예정 알림', bodyHtml, smsText, '내게 문자 보내기', true, MANAGER_PHONE_DIGITS);
   }
+  var state_maintReceiptTemp = '';
+  function compressReceiptFile(file, cb) {
+    if (!file || !file.type || file.type.indexOf('image/') !== 0) { cb(''); return; }
+    var reader = new FileReader();
+    reader.onload = function (ev) {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var maxW = 900;
+          var w = img.width, h = img.height;
+          if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+          var cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          cb(cv.toDataURL('image/jpeg', 0.65));
+        } catch (err) { cb(String(ev.target.result || '')); }
+      };
+      img.onerror = function () { cb(''); };
+      img.src = String(ev.target.result || '');
+    };
+    reader.onerror = function () { cb(''); };
+    reader.readAsDataURL(file);
+  }
   function renderMaintSheet(s) {
     var existing = s.id ? lsGetJson(PREFIX_MAINT + s.id, null) : null;
+    state_maintReceiptTemp = existing ? (existing.receipt || '') : '';
     els.sheetTitle.textContent = existing ? '점검 기록 수정' : '점검 · 소모품 기록 추가';
     var carOpts = state.cars.map(function (c) {
       var sel = (existing ? existing.car_id : (state.carId || (state.cars[0] && state.cars[0].id))) === c.id ? ' selected' : '';
@@ -2871,7 +2895,17 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         '<div class="field"><label for="maintLast">최근 점검일</label><input id="maintLast" type="date" value="' + esc(existing ? (existing.last_date || ymd(new Date())) : ymd(new Date())) + '"></div>' +
         '<div class="field"><label for="maintNext">다음 점검 예정일</label><input id="maintNext" type="date" value="' + esc(existing ? (existing.next_date || '') : '') + '"></div>' +
       '</div>' +
-      '<div class="field"><label for="maintOdo">점검 시 주행거리 km (선택)</label><input id="maintOdo" type="text" inputmode="decimal" placeholder="예: 52000" value="' + esc(existing && existing.odo ? existing.odo : '') + '"></div>' +
+      '<div class="cost-grid">' +
+        '<div class="field"><label for="maintOdo">점검 시 주행거리 km (선택)</label><input id="maintOdo" type="text" inputmode="decimal" placeholder="예: 52000" value="' + esc(existing && existing.odo ? existing.odo : '') + '"></div>' +
+        '<div class="field"><label for="maintCost">비용 원 (선택)</label><input id="maintCost" type="text" inputmode="numeric" placeholder="예: 85000" value="' + esc(existing && existing.cost ? existing.cost : '') + '"></div>' +
+      '</div>' +
+      '<div class="field"><label for="maintReceiptInput">영수증 사진 첨부 (선택)</label>' +
+        '<input id="maintReceiptInput" type="file" accept="image/*" style="font-size:12.5px;">' +
+        '<div id="maintReceiptPreview" style="margin-top:6px;' + (state_maintReceiptTemp ? '' : 'display:none;') + '">' +
+          '<img id="maintReceiptImg" src="' + (state_maintReceiptTemp || '') + '" alt="영수증 미리보기" style="width:100%;max-height:220px;object-fit:contain;border-radius:8px;border:1px solid var(--line);background:#F8FAFC;">' +
+          '<button type="button" class="btn small danger" data-act="maint-receipt-clear" style="margin-top:6px;min-height:30px;height:30px;padding:0 10px;font-size:12px;">사진 삭제</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="field"><label for="maintMemo">메모 (선택)</label><textarea id="maintMemo" rows="2" maxlength="200" placeholder="예: 합성유 교체, 공업사 이름">' + esc(existing ? (existing.memo || '') : '') + '</textarea></div>' +
       '<p class="form-err" id="maintErr" hidden></p>' +
       '<div class="sheet-actions">' +
@@ -3146,6 +3180,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         if (m.last_date) metaBits.push('최근 ' + m.last_date);
         if (m.next_date) metaBits.push('예정 ' + m.next_date);
         if (m.odo) metaBits.push(fmtKm(m.odo) + 'km');
+        if (m.cost) metaBits.push(fmtInt(m.cost) + '원');
+        if (m.receipt) metaBits.push('영수증');
         return '<button type="button" data-act="maint-edit" data-id="' + esc(m.id) + '" style="width:100%;text-align:left;background:transparent;border:none;border-top:1px solid var(--line);padding:9px 2px;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font:inherit;color:var(--text);">' +
           '<div style="min-width:0;">' +
             '<p style="margin:0;font-size:13px;font-weight:800;">' + esc(cName) + ' · ' + esc(m.item || '점검') + '</p>' +
@@ -4370,14 +4406,16 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           var mLast = $('maintLast') ? $('maintLast').value : '';
           var mNext = $('maintNext') ? $('maintNext').value : '';
           var mOdo = $('maintOdo') ? $('maintOdo').value.replace(/[^0-9.]/g, '') : '';
+          var mCost = $('maintCost') ? $('maintCost').value.replace(/[^0-9]/g, '') : '';
           var mMemo = $('maintMemo') ? $('maintMemo').value.trim() : '';
           var mErr = $('maintErr');
           if (!mItem) { if (mErr) { mErr.textContent = '점검·소모품 항목을 입력해 주세요.'; mErr.hidden = false; } break; }
           var mCarObj = state.carsById[mCarId];
           saveMaintItem({
             id: mid, car_id: mCarId, car_name: mCarObj ? mCarObj.name : '',
-            item: mItem, last_date: mLast, next_date: mNext, odo: mOdo, memo: mMemo, updated_at: nowDTs()
+            item: mItem, last_date: mLast, next_date: mNext, odo: mOdo, cost: mCost, receipt: state_maintReceiptTemp || '', memo: mMemo, updated_at: nowDTs()
           });
+          state_maintReceiptTemp = '';
           lsRemove(KEY_MAINT_SNOOZE);
           closeSheet();
           renderManage();
@@ -4398,15 +4436,22 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           maybeShowMaintAlert();
           break;
         }
+        case 'maint-receipt-clear': {
+          state_maintReceiptTemp = '';
+          var mrPrev = $('maintReceiptPreview'); if (mrPrev) mrPrev.style.display = 'none';
+          var mrImg = $('maintReceiptImg'); if (mrImg) mrImg.src = '';
+          var mrInp = $('maintReceiptInput'); if (mrInp) mrInp.value = '';
+          break;
+        }
         case 'maint-csv': {
           var mExp = loadMaintList();
-          var mLines = [['차량', '점검·소모품 항목', '최근 점검일', '다음 점검 예정일', '상태', '주행거리(km)', '메모'].map(csvCell).join(',')];
+          var mLines = [['차량', '점검·소모품 항목', '최근 점검일', '다음 점검 예정일', '상태', '주행거리(km)', '비용(원)', '영수증첨부', '메모'].map(csvCell).join(',')];
           mExp.forEach(function (m) {
             var d = maintDaysLeft(m.next_date);
             var st = d === null ? '' : (d < 0 ? ('기한 ' + (-d) + '일 지남') : (d === 0 ? '오늘 예정' : ('D-' + d)));
             var cObj = state.carsById[m.car_id];
             var cName = cObj ? cObj.name : (m.car_name || '차량');
-            mLines.push([cName, m.item || '', m.last_date || '', m.next_date || '', st, m.odo || '', m.memo || ''].map(csvCell).join(','));
+            mLines.push([cName, m.item || '', m.last_date || '', m.next_date || '', st, m.odo || '', m.cost || '', m.receipt ? '첨부됨' : '', m.memo || ''].map(csvCell).join(','));
           });
           var mBlob = new Blob(['\uFEFF' + mLines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
           downloadBlob(mBlob, '차량점검기록_' + ymd(new Date()).replace(/-/g, '') + '.csv');
@@ -4748,6 +4793,16 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   function onFieldChange(e) {
     var t = e.target;
     if (!t || !t.id) return;
+    if (t.id === 'maintReceiptInput' && t.files && t.files[0]) {
+      compressReceiptFile(t.files[0], function (dataUrl) {
+        if (!dataUrl) { toast('이미지 파일을 읽지 못했습니다.'); return; }
+        state_maintReceiptTemp = dataUrl;
+        var mrImg = $('maintReceiptImg'); if (mrImg) mrImg.src = dataUrl;
+        var mrPrev = $('maintReceiptPreview'); if (mrPrev) mrPrev.style.display = 'block';
+        toast('영수증 사진을 첨부했습니다.');
+      });
+      return;
+    }
     if (t.id === 'availDate' || t.id === 'availStart' || t.id === 'availEnd') {
       state.availDate = els.availDate.value;
       state.availStart = els.availStart.value;
