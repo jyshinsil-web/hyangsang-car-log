@@ -4722,7 +4722,29 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           if (!IS_ADMIN_MODE || !isMgrUnlocked()) { toast('관리자 전용 기능입니다.'); break; }
           var cInput = $('adminMemoInput');
           if (!cInput) break;
-          if (cInput.value && !window.confirm('메모 내용을 모두 비울까요?')) break;
+          var cBtn = el;
+          if (cInput.value && cBtn.getAttribute('data-confirm') !== '1') {
+            cBtn.setAttribute('data-confirm', '1');
+            cBtn.textContent = '정말 비우기';
+            cBtn.style.background = '#FEF2F2';
+            cBtn.style.color = '#DC2626';
+            cBtn.style.borderColor = '#FCA5A5';
+            setTimeout(function () {
+              if (!cBtn || cBtn.getAttribute('data-confirm') !== '1') return;
+              cBtn.removeAttribute('data-confirm');
+              cBtn.textContent = '비우기';
+              cBtn.style.background = '';
+              cBtn.style.color = '';
+              cBtn.style.borderColor = '';
+            }, 4000);
+            toast('한 번 더 누르면 메모가 비워집니다.');
+            break;
+          }
+          cBtn.removeAttribute('data-confirm');
+          cBtn.textContent = '비우기';
+          cBtn.style.background = '';
+          cBtn.style.color = '';
+          cBtn.style.borderColor = '';
           cInput.value = '';
           lsSetJson(KEY_ADMIN_MEMO, { text: '', updated_at: '' });
           var cStat = $('adminMemoStatus');
