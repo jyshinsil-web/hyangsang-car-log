@@ -3156,8 +3156,14 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       maintBox.innerHTML =
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
           '<p style="margin:0;font-size:13.5px;font-weight:800;color:var(--text);">정비 · 소모품 점검 (' + mList.length + '건)</p>' +
-          '<button type="button" class="btn small key" data-act="maint-add" style="flex:none;height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:800;">+ 기록 추가</button>' +
-        '</div>' + mAlertBar + mRows;
+          '<button type="button" class="btn small key no-print" data-act="maint-add" style="flex:none;height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:800;">+ 기록 추가</button>' +
+        '</div>' + mAlertBar + mRows +
+        (mList.length
+          ? '<div class="stats-export-row no-print" style="margin-top:8px;">' +
+              '<button type="button" class="btn small" data-act="maint-csv">점검 CSV 저장</button>' +
+              '<button type="button" class="btn small key" data-act="maint-print">인쇄 / PDF</button>' +
+            '</div>'
+          : '');
     }
 
     var mgrPhoneBox = $('managerPhoneBox');
@@ -4381,6 +4387,26 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         case 'maint-alert-now': {
           lsRemove(KEY_MAINT_SNOOZE);
           maybeShowMaintAlert();
+          break;
+        }
+        case 'maint-csv': {
+          var mExp = loadMaintList();
+          var mLines = [['차량', '점검·소모품 항목', '최근 점검일', '다음 점검 예정일', '상태', '주행거리(km)', '메모'].map(csvCell).join(',')];
+          mExp.forEach(function (m) {
+            var d = maintDaysLeft(m.next_date);
+            var st = d === null ? '' : (d < 0 ? ('기한 ' + (-d) + '일 지남') : (d === 0 ? '오늘 예정' : ('D-' + d)));
+            var cObj = state.carsById[m.car_id];
+            var cName = cObj ? cObj.name : (m.car_name || '차량');
+            mLines.push([cName, m.item || '', m.last_date || '', m.next_date || '', st, m.odo || '', m.memo || ''].map(csvCell).join(','));
+          });
+          var mBlob = new Blob(['\uFEFF' + mLines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+          downloadBlob(mBlob, '차량점검기록_' + ymd(new Date()).replace(/-/g, '') + '.csv');
+          toast('점검 기록 CSV를 저장했습니다.');
+          break;
+        }
+        case 'maint-print': {
+          if (window.print) window.print();
+          else toast('브라우저 인쇄 기능을 사용해 주세요.');
           break;
         }
         case 'mgr-unlock-ask': openSheet({ type: 'mgrpin' }); break;
