@@ -2570,12 +2570,12 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     var allBtn = $('resAllDayBtn');
     if (allBtn) allBtn.setAttribute('aria-pressed', (f.start === '00:00' && f.end === '23:59') ? 'true' : 'false');
     var dayFree = f.date ? freeRangesText(f.carId, f.date) : '';
-    var suffix = dayFree ? ' · ' + dayFree : '';
-    if (!start || !end || end <= start) { hint.textContent = '종료 일시는 시작 일시보다 늦어야 합니다.' + suffix; hint.className = 'res-hint bad'; return; }
+    var freeLine = dayFree ? '<div style="margin-top:3px;color:#15803D;font-weight:700;">' + esc(dayFree) + '</div>' : '';
+    if (!start || !end || end <= start) { hint.innerHTML = esc('종료 일시는 시작 일시보다 늦어야 합니다.') + freeLine; hint.className = 'res-hint bad'; return; }
     var conflict = findConflictReservation(f.carId, start, end);
-    if (conflict) { hint.textContent = '이미 예약 있음: ' + conflict.reserver + ' · ' + compactRange(conflict.start_time, conflict.end_time) + suffix; hint.className = 'res-hint bad'; return; }
+    if (conflict) { hint.innerHTML = esc('이미 예약 있음: ' + conflict.reserver + ' · ' + compactRange(conflict.start_time, conflict.end_time)) + freeLine; hint.className = 'res-hint bad'; return; }
     var trip = ongoingTripForSlot(f.carId, start, end);
-    if (trip) { hint.textContent = '지금 운행 중인 차량입니다 (' + trip.driver + ' · ' + fmtClock(trip.start_time) + ' 출발)' + suffix; hint.className = 'res-hint bad'; return; }
+    if (trip) { hint.innerHTML = esc('지금 운행 중인 차량입니다 (' + trip.driver + ' · ' + fmtClock(trip.start_time) + ' 출발)') + freeLine; hint.className = 'res-hint bad'; return; }
     hint.textContent = dayFree || ('예약 가능: ' + compactRange(start, end));
     hint.className = 'res-hint';
   }
@@ -4015,7 +4015,9 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           state.availDate = pd; state.calMonth = pd.slice(0, 7);
           if (els.availDate) els.availDate.value = pd;
           renderAvail(); renderCalendar();
-          openResSheetFor(state.resFilter !== 'all' ? state.resFilter : '');
+          if (els.calDay && els.calDay.scrollIntoView) {
+            els.calDay.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
           break;
         }
         case 'cal-book': openResSheetFor(state.resFilter !== 'all' ? state.resFilter : ''); break;
