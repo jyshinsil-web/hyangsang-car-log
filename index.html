@@ -3198,14 +3198,23 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
               : '<button type="button" class="btn small" data-act="maint-alert-now" style="flex:none;height:28px;padding:0 9px;background:#DC2626;color:#FFFFFF;border:none;border-radius:7px;font-size:11.5px;font-weight:800;">알림 보기</button>') +
           '</div>'
         : '';
+      var mPrintGallery = mList.filter(function (m) { return !!m.receipt; }).map(function (m) {
+        var cObj = state.carsById[m.car_id];
+        var cName = cObj ? cObj.name : (m.car_name || '차량');
+        return '<div class="print-only" style="page-break-inside:avoid;margin-top:12px;padding:10px;border:1px solid #D1D5DB;border-radius:8px;">' +
+          '<p style="margin:0 0 6px;font-size:12.5px;font-weight:800;">' + esc(cName) + ' · ' + esc(m.item || '점검') + (m.last_date ? ' (' + esc(m.last_date) + ')' : '') + (m.cost ? ' · ' + esc(fmtInt(m.cost)) + '원' : '') + '</p>' +
+          '<img src="' + m.receipt + '" alt="영수증" style="max-width:100%;max-height:320px;object-fit:contain;border:1px solid #E5E7EB;">' +
+        '</div>';
+      }).join('');
       maintBox.innerHTML =
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
           '<p style="margin:0;font-size:13.5px;font-weight:800;color:var(--text);">정비 · 소모품 점검 (' + mList.length + '건)</p>' +
           '<button type="button" class="btn small key no-print" data-act="maint-add" style="flex:none;height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:800;">+ 기록 추가</button>' +
-        '</div>' + mAlertBar + mRows +
+        '</div>' + mAlertBar + mRows + mPrintGallery +
         (mList.length
-          ? '<div class="stats-export-row no-print" style="margin-top:8px;">' +
-              '<button type="button" class="btn small" data-act="maint-csv">점검 CSV 저장</button>' +
+          ? '<div class="stats-export-row no-print" style="margin-top:8px;grid-template-columns:1fr 1fr 1fr;">' +
+              '<button type="button" class="btn small" data-act="maint-xls">엑셀(.xls)</button>' +
+              '<button type="button" class="btn small" data-act="maint-report">영수증 보고서</button>' +
               '<button type="button" class="btn small key" data-act="maint-print">인쇄 / PDF</button>' +
             '</div>'
           : '');
@@ -4441,6 +4450,79 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           var mrPrev = $('maintReceiptPreview'); if (mrPrev) mrPrev.style.display = 'none';
           var mrImg = $('maintReceiptImg'); if (mrImg) mrImg.src = '';
           var mrInp = $('maintReceiptInput'); if (mrInp) mrInp.value = '';
+          break;
+        }
+        case 'maint-xls': {
+          var xExp = loadMaintList();
+          var xTotal = 0;
+          var xRows = xExp.map(function (m) {
+            var d = maintDaysLeft(m.next_date);
+            var st = d === null ? '' : (d < 0 ? ('기한 ' + (-d) + '일 지남') : (d === 0 ? '오늘 예정' : ('D-' + d)));
+            var cObj = state.carsById[m.car_id];
+            var cName = cObj ? cObj.name : (m.car_name || '차량');
+            var costN = Number(m.cost) || 0; xTotal += costN;
+            return '<tr>' +
+              '<td>' + esc(cName) + '</td>' +
+              '<td>' + esc(m.item || '') + '</td>' +
+              '<td>' + esc(m.last_date || '') + '</td>' +
+              '<td>' + esc(m.next_date || '') + '</td>' +
+              '<td>' + esc(st) + '</td>' +
+              '<td style="text-align:right;">' + esc(m.odo || '') + '</td>' +
+              '<td style="text-align:right;">' + (costN ? costN : '') + '</td>' +
+              '<td>' + (m.receipt ? '첨부됨' : '') + '</td>' +
+              '<td>' + esc(m.memo || '') + '</td>' +
+            '</tr>';
+          }).join('');
+          var xHtml = '<html><head><meta charset="utf-8"></head><body>' +
+            '<h2>흥덕향상교회 차량 정비 · 소모품 점검 대장</h2>' +
+            '<p>출력일: ' + esc(ymd(new Date())) + '</p>' +
+            '<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;">' +
+              '<tr style="background:#EFF6FF;font-weight:bold;"><th>차량</th><th>점검·소모품 항목</th><th>최근 점검일</th><th>다음 예정일</th><th>상태</th><th>주행거리(km)</th><th>비용(원)</th><th>영수증</th><th>메모</th></tr>' +
+              xRows +
+              '<tr style="background:#F3F4F6;font-weight:bold;"><td colspan="6" style="text-align:right;">합계</td><td style="text-align:right;">' + xTotal + '</td><td colspan="2"></td></tr>' +
+            '</table></body></html>';
+          var xBlob = new Blob(['\uFEFF' + xHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+          downloadBlob(xBlob, '차량점검대장_' + ymd(new Date()).replace(/-/g, '') + '.xls');
+          toast('엑셀(.xls) 파일을 저장했습니다.');
+          break;
+        }
+        case 'maint-report': {
+          var rExp = loadMaintList();
+          var rTotal = 0;
+          var rRows = rExp.map(function (m) {
+            var d = maintDaysLeft(m.next_date);
+            var st = d === null ? '' : (d < 0 ? ('+' + (-d) + '일 지남') : (d === 0 ? '오늘' : ('D-' + d)));
+            var cObj = state.carsById[m.car_id];
+            var cName = cObj ? cObj.name : (m.car_name || '차량');
+            var costN = Number(m.cost) || 0; rTotal += costN;
+            return '<tr><td><b>' + esc(cName) + '</b></td><td>' + esc(m.item || '') + '</td><td>' + esc(m.last_date || '') + '</td><td>' + esc(m.next_date || '') + '</td><td>' + esc(st) + '</td><td class="num">' + (m.odo ? esc(fmtKm(m.odo)) : '') + '</td><td class="num">' + (costN ? esc(fmtInt(costN)) : '') + '</td><td>' + esc(m.memo || '') + '</td></tr>';
+          }).join('');
+          var rReceipts = rExp.filter(function (m) { return !!m.receipt; }).map(function (m) {
+            var cObj = state.carsById[m.car_id];
+            var cName = cObj ? cObj.name : (m.car_name || '차량');
+            return '<div class="rcpt"><h3>' + esc(cName) + ' · ' + esc(m.item || '점검') + (m.last_date ? ' (' + esc(m.last_date) + ')' : '') + (m.cost ? ' · ' + esc(fmtInt(m.cost)) + '원' : '') + '</h3><img src="' + m.receipt + '" alt="영수증"></div>';
+          }).join('');
+          var rHtml = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+            '<title>흥덕향상교회 차량 정비·소모품 점검 보고서</title>' +
+            '<style>body{font-family:-apple-system,BlinkMacSystemFont,Pretendard,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#111827;}' +
+            'h1{font-size:20px;margin:0 0 4px;}p.meta{color:#6B7280;font-size:13px;margin:0 0 16px;}' +
+            'table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:20px;}th,td{border:1px solid #D1D5DB;padding:7px 8px;text-align:left;}' +
+            'th{background:#EFF6FF;}tfoot td{background:#F3F4F6;font-weight:800;}.num{text-align:right;white-space:nowrap;}' +
+            '.rcpt{page-break-inside:avoid;border:1px solid #D1D5DB;border-radius:8px;padding:12px;margin:14px 0;}' +
+            '.rcpt h3{font-size:14px;margin:0 0 8px;}.rcpt img{max-width:100%;max-height:520px;object-fit:contain;display:block;margin:0 auto;}' +
+            '.bar{margin-bottom:14px;}button{padding:9px 14px;border:none;border-radius:8px;background:#1D4ED8;color:#fff;font-weight:700;cursor:pointer;}' +
+            '@media print{.bar{display:none;}body{margin:0;}}</style></head><body>' +
+            '<div class="bar"><button onclick="window.print()">이 보고서 인쇄 / PDF 저장</button></div>' +
+            '<h1>흥덕향상교회 차량 정비 · 소모품 점검 보고서</h1>' +
+            '<p class="meta">출력일: ' + esc(ymd(new Date())) + ' · 총 ' + rExp.length + '건 · 총 비용 ' + esc(fmtInt(rTotal)) + '원</p>' +
+            '<table><thead><tr><th>차량</th><th>점검·소모품 항목</th><th>최근 점검일</th><th>다음 예정일</th><th>상태</th><th class="num">km</th><th class="num">비용(원)</th><th>메모</th></tr></thead>' +
+            '<tbody>' + rRows + '</tbody>' +
+            '<tfoot><tr><td colspan="6" class="num">합계</td><td class="num">' + esc(fmtInt(rTotal)) + '</td><td></td></tr></tfoot></table>' +
+            (rReceipts ? '<h2>첨부 영수증 스캔본</h2>' + rReceipts : '<p class="meta">첨부된 영수증 사진이 없습니다.</p>') +
+            '</body></html>';
+          var rBlob = new Blob([rHtml], { type: 'text/html;charset=utf-8' });
+          downloadBlob(rBlob, '차량점검_영수증보고서_' + ymd(new Date()).replace(/-/g, '') + '.html');
+          toast('영수증 포함 보고서를 저장했습니다.');
           break;
         }
         case 'maint-csv': {
