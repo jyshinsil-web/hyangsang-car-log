@@ -594,10 +594,13 @@ button.cal-cell:active { transform: scale(.95); }
   background: #FEF3C7; border-color: #FCD34D; color: #78350F;
 }
 .cal-slot-act { flex: none; display: flex; align-items: center; gap: 3px; }
-.cal-slot-booked .btn.small.cal-cancel-btn, .cal-slot-booked .btn.small.cal-approve-btn, .cal-fixed-badge, .cal-pending-badge {
+.cal-slot-booked .btn.small.cal-cancel-btn, .cal-slot-booked .btn.small.cal-call-btn, .cal-slot-booked .btn.small.cal-approve-btn, .cal-fixed-badge, .cal-pending-badge {
   display: inline-flex; align-items: center; justify-content: center;
   min-height: 24px; height: 24px; min-width: 38px; padding: 0 7px; border-radius: 7px;
-  font-size: 11px; font-weight: 800; line-height: 1;
+  font-size: 11px; font-weight: 800; line-height: 1; text-decoration: none;
+}
+.cal-slot-booked .btn.small.cal-call-btn {
+  background: #ECFDF3; color: #15803D; border: 1.5px solid #86EFAC;
 }
 .cal-pending-badge {
   background: #FEF3C7; color: #92400E; border: 1.5px solid #FCD34D;
@@ -1292,13 +1295,14 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   function hasPostMemo(t) { return !!(t.post_memo || '').trim(); }
   function needsAttention(t) { return hasPreIssue(t) || hasPostMemo(t); }
 
-  /* 예약: res_id, car_id, car_name, reserver, start_time, end_time, purpose, memo, status, updated_at */
+  /* 예약: res_id, car_id, car_name, reserver, phone, start_time, end_time, purpose, memo, status, updated_at */
   function normRes(raw) {
     return {
       res_id: String(raw.res_id || ''),
       car_id: String(raw.car_id || ''),
       car_name: String(raw.car_name || '').trim(),
       reserver: String(raw.reserver || '').trim(),
+      phone: String(raw.phone || '').trim(),
       start_time: String(raw.start_time || ''),
       end_time: String(raw.end_time || ''),
       purpose: String(raw.purpose || '').trim(),
@@ -1310,6 +1314,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   function publicRes(r) {
     return {
       res_id: r.res_id, car_id: r.car_id, car_name: r.car_name, reserver: r.reserver,
+      phone: r.phone || '',
       start_time: r.start_time, end_time: r.end_time, purpose: r.purpose, memo: r.memo,
       status: r.status, updated_at: r.updated_at
     };
@@ -1682,9 +1687,13 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           '<span class="cal-slot-act"><span class="cal-live-badge">운행 중</span></span>' +
           '</div>';
       }
+      var phoneDigits = String(r.phone || '').replace(/\D/g, '');
+      var callBtnHtml = (!r.fixed && phoneDigits)
+        ? '<a class="btn small cal-call-btn" href="tel:' + esc(phoneDigits) + '" aria-label="' + esc(r.reserver) + ' 전화">전화</a>'
+        : '';
       var actionsHtml = r.fixed
         ? '<span class="cal-fixed-badge">고정</span>'
-        : '<button type="button" class="btn small cal-cancel-btn" data-act="res-cancel" data-res="' + esc(r.res_id) + '">취소</button>';
+        : callBtnHtml + '<button type="button" class="btn small cal-cancel-btn" data-act="res-cancel" data-res="' + esc(r.res_id) + '">취소</button>';
       return '<div class="cal-slot-booked' + (r.fixed ? ' is-fixed' : '') + '" data-res="' + esc(r.res_id) + '">' +
         '<span class="cal-slot-time">' + esc(resTimeRange(r)) + '</span>' +
         '<span class="cal-slot-name">' + esc(r.reserver) + '</span>' +
@@ -2556,15 +2565,16 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     var errEl = $('resErr');
     if (!v.ok) { showFormErr(errEl, v.error); return; }
     var car = state.carsById[f.carId];
+    var resPhoneRaw = $('resPhone') ? $('resPhone').value.trim() : '';
+    var resPhoneDigits = resPhoneRaw.replace(/\D/g, '');
     var res = normRes({
       res_id: genId('rs'), car_id: car.id, car_name: car.name, reserver: f.reserver,
+      phone: resPhoneRaw,
       start_time: v.start, end_time: v.end, purpose: $('resPurpose').value.trim(), memo: $('resMemo').value.trim(),
       status: 'reserved', updated_at: nowDTs()
     });
     res.updated_at = nowDTs();
     var saved = saveRes(res);
-    var resPhoneRaw = $('resPhone') ? $('resPhone').value.trim() : '';
-    var resPhoneDigits = resPhoneRaw.replace(/\D/g, '');
     if (resPhoneRaw) lsSet('vlog_last_phone', resPhoneRaw);
     lsSet(KEY_RESERVER, f.reserver);
     lsSet(KEY_DRIVER, f.reserver);
