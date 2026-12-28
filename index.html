@@ -922,7 +922,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       <section class="card res-cal-card" id="resCalendar" aria-label="월간 예약 캘린더">
         <div class="res-sec-head">
           <h2 class="res-sec-title">차량 예약 현황</h2>
-          <button type="button" class="btn small res-long-open-btn" data-act="res-long-new">+ 장기 · 전일 예약</button>
+          <button type="button" class="btn small res-long-open-btn" data-act="res-long-new">+ 장기 · 종일 예약</button>
         </div>
         <div class="cal-head">
           <button type="button" class="icon-btn cal-nav cal-prev" data-act="cal-prev" aria-label="이전 달"><svg class="glyph" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg></button>
@@ -2477,7 +2477,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       '<button type="button" class="btn small res-dur-btn" data-act="res-dur" data-days="2">+2일</button>' +
       '<button type="button" class="btn small res-dur-btn" data-act="res-dur" data-days="3">+3일</button>' +
       '</div>' +
-      '<button type="button" class="btn small res-all-day-btn" data-act="res-all-day" id="resAllDayBtn" aria-pressed="' + ((s.start === '00:00' && s.end === '23:59') ? 'true' : 'false') + '">전일</button>' +
+      '<button type="button" class="btn small res-all-day-btn" data-act="res-all-day" id="resAllDayBtn" aria-pressed="' + ((s.start === '00:00' && s.end === '23:59') ? 'true' : 'false') + '">종일</button>' +
       '</div>' +
       '<div class="cost-grid">' +
       fieldHtml('시작 시각', '<select id="resStart">' + timeOptionsHtml(s.start || state.availStart, minT, maxT) + '</select>') +
