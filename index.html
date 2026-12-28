@@ -372,6 +372,7 @@ input[type=datetime-local]::-webkit-date-and-time-value { text-align: left; }
 /* ---------- 탭 바 ---------- */
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--ground); padding-bottom: env(safe-area-inset-bottom); }
 .tabbar-inner { max-width: 720px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 8px; }
+.tabbar-inner.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .tab-manager { color: #15803D; }
 @media (prefers-color-scheme: dark) { .tab-manager { color: #4ADE80; } }
 .manager-phone-num {
@@ -2103,7 +2104,17 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     renderManage();
     renderSyncUI();
   }
+  var IS_ADMIN_MODE = !IS_WEB;
+  function isMgrUnlocked() {
+    if (!IS_WEB) return true;
+    try { return !!(window.sessionStorage && window.sessionStorage.getItem('vlog_mgr_unlocked') === '1'); } catch (e) { return false; }
+  }
   function renderTabs() {
+    var manageBtn = $('tabbtn-manage');
+    if (manageBtn) manageBtn.hidden = !IS_ADMIN_MODE;
+    var tabbarInner = document.querySelector ? document.querySelector('.tabbar-inner') : null;
+    if (tabbarInner) tabbarInner.classList.toggle('cols-4', !IS_ADMIN_MODE);
+    if (!IS_ADMIN_MODE && state.tab === 'manage') state.tab = 'record';
     ['record', 'reserve', 'history', 'manage'].forEach(function (t) {
       var panel = $('tab-' + t);
       if (panel) panel.hidden = t !== state.tab;
@@ -2117,6 +2128,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     }
   }
   function setTab(tab) {
+    if (tab === 'manage' && !IS_ADMIN_MODE) return;
     if (tab !== 'record' && tab !== 'reserve' && tab !== 'history' && tab !== 'manage') return;
     state.tab = tab;
     ssSet(SESSION_TAB, tab);
@@ -2721,6 +2733,32 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 
   /* ---------- 관리 ---------- */
   function renderManage() {
+    var managePanel = $('tab-manage');
+    var gate = $('manageLockGate');
+    var unlocked = isMgrUnlocked();
+    if (managePanel) {
+      var kids = managePanel.children;
+      for (var k = 0; k < kids.length; k++) {
+        if (kids[k].id === 'manageLockGate') continue;
+        kids[k].hidden = !unlocked;
+      }
+      if (!unlocked) {
+        if (!gate) {
+          gate = document.createElement('section');
+          gate.id = 'manageLockGate';
+          gate.className = 'card';
+          gate.style.cssText = 'padding:20px 16px;text-align:center;';
+          managePanel.insertBefore(gate, managePanel.firstChild);
+        }
+        gate.hidden = false;
+        gate.innerHTML =
+          '<p style="margin:0 0 6px;font-size:17px;font-weight:800;color:var(--text);">차량부장 전용 화면</p>' +
+          '<p style="margin:0 0 14px;font-size:13px;color:var(--quiet);">비밀번호 입력 후 관리 기능과 예약자 연락처가 열립니다.</p>' +
+          '<button type="button" class="btn key" data-act="mgr-unlock-ask" style="width:100%;max-width:240px;">비밀번호 입력</button>';
+        return;
+      }
+      if (gate) gate.hidden = true;
+    }
     var monthKey = nowDT().slice(0, 7);
     var monthTrips = state.trips.filter(function (t) { return (t.start_time || '').slice(0, 7) === monthKey; });
     var doneTrips = monthTrips.filter(function (t) { return t.status === 'done'; });
@@ -2804,50 +2842,38 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       els.carList.parentNode.appendChild(mgrPhoneBox);
     }
     if (mgrPhoneBox) {
-      var isUnlocked = false;
-      try { isUnlocked = window.sessionStorage && window.sessionStorage.getItem('vlog_mgr_unlocked') === '1'; } catch (e) {}
-      if (!isUnlocked) {
-        mgrPhoneBox.innerHTML =
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
-            '<div style="min-width:0;">' +
-              '<p style="margin:0;font-size:13.5px;font-weight:800;color:var(--text);">예약자 연락처 (차량부장 전용)</p>' +
-              '<p style="margin:2px 0 0;font-size:12px;color:var(--quiet);">비밀번호 입력 후 1탭 전화·문자 가능</p>' +
-            '</div>' +
-            '<button type="button" class="btn small" data-act="mgr-unlock-ask" style="flex:none;height:34px;padding:0 12px;background:#1D4ED8;color:#FFFFFF;border:none;border-radius:8px;font-size:12.5px;font-weight:800;">잠금 해제</button>' +
-          '</div>';
-      } else {
-        var todayStart = nowDT().slice(0, 10) + ' 00:00';
-        var upcoming = state.reservations.filter(function (r) {
-          return r.status === 'reserved' && (r.end_time || '') >= todayStart;
-        }).sort(function (a, b) {
-          return (a.start_time || '').localeCompare(b.start_time || '');
-        });
-        var rows = upcoming.length ? upcoming.map(function (r) {
-          var digits = String(r.phone || '').replace(/\D/g, '');
-          var resName = String(r.reserver || '').trim();
-          var smsBody = '안녕하세요\n흥덕향상교회 차량부장 전재용집사입니다\n' +
-            (resName ? resName + '집사님 ' : '') + compactRange(r.start_time, r.end_time) + ' 차량(' + carNameFor(r) + ') 예약 건\n' +
-            '운행하실 예정이신지 확인 부탁드립니다.\n\n전재용 드림';
-          var smsUrl = 'sms:' + digits + '?&body=' + encodeURIComponent(smsBody);
-          var btns = digits
-            ? '<a class="btn small" href="tel:' + esc(digits) + '" style="height:30px;padding:0 10px;background:#16A34A;color:#FFFFFF;border:none;border-radius:8px;font-size:12px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;">전화</a>' +
-              '<a class="btn small" href="' + esc(smsUrl) + '" style="height:30px;padding:0 10px;background:#EFF6FF;color:#1D4ED8;border:1.5px solid #BFDBFE;border-radius:8px;font-size:12px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;">문자</a>'
-            : '<span style="font-size:11.5px;color:var(--quiet);">번호 없음</span>';
-          return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line);">' +
-            '<div style="min-width:0;">' +
-              '<p style="margin:0;font-size:13px;font-weight:800;color:var(--text);">' + esc(carNameFor(r)) + ' · ' + esc(r.reserver || '') + '</p>' +
-              '<p style="margin:1px 0 0;font-size:11.5px;color:var(--quiet);">' + esc(compactRange(r.start_time, r.end_time)) + (digits ? ' · ' + esc(formatKrPhone(r.phone)) : '') + '</p>' +
-            '</div>' +
-            '<div style="flex:none;display:flex;align-items:center;gap:4px;">' + btns + '</div>' +
-          '</div>';
-        }).join('') : '<p style="margin:8px 0 0;font-size:12.5px;color:var(--quiet);">다가오는 예약이 없습니다.</p>';
-        mgrPhoneBox.innerHTML =
-          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
-            '<p style="margin:0;font-size:13.5px;font-weight:800;color:var(--text);">예약자 연락처 (' + upcoming.length + '건)</p>' +
-            '<button type="button" class="btn small" data-act="mgr-lock" style="flex:none;height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:700;">잠금</button>' +
+      var todayStart = nowDT().slice(0, 10) + ' 00:00';
+      var upcoming = state.reservations.filter(function (r) {
+        return r.status === 'reserved' && (r.end_time || '') >= todayStart;
+      }).sort(function (a, b) {
+        return (a.start_time || '').localeCompare(b.start_time || '');
+      });
+      var rows = upcoming.length ? upcoming.map(function (r) {
+        var digits = String(r.phone || '').replace(/\D/g, '');
+        var resName = String(r.reserver || '').trim();
+        var whenTxt = fmtDayLabel(r.start_time) + ' ' + compactRange(r.start_time, r.end_time);
+        var smsBody = '안녕하세요\n흥덕향상교회 차량부장 전재용집사입니다\n' +
+          (resName ? resName + '집사님 ' : '') + whenTxt + ' 차량(' + carNameFor(r) + ') 예약 건\n' +
+          '운행하실 예정이신지 확인 부탁드립니다.\n\n전재용 드림';
+        var smsUrl = 'sms:' + digits + '?&body=' + encodeURIComponent(smsBody);
+        var btns = digits
+          ? '<a class="btn small" href="tel:' + esc(digits) + '" style="height:30px;padding:0 10px;background:#16A34A;color:#FFFFFF;border:none;border-radius:8px;font-size:12px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;">전화</a>' +
+            '<a class="btn small" href="' + esc(smsUrl) + '" style="height:30px;padding:0 10px;background:#EFF6FF;color:#1D4ED8;border:1.5px solid #BFDBFE;border-radius:8px;font-size:12px;font-weight:800;text-decoration:none;display:inline-flex;align-items:center;">문자</a>'
+          : '<span style="font-size:11.5px;color:var(--quiet);">번호 없음</span>';
+        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line);">' +
+          '<div style="min-width:0;">' +
+            '<p style="margin:0;font-size:13px;font-weight:800;color:var(--text);">' + esc(carNameFor(r)) + ' · ' + esc(r.reserver || '') + '</p>' +
+            '<p style="margin:1px 0 0;font-size:11.5px;color:var(--quiet);">' + esc(whenTxt) + (digits ? ' · ' + esc(formatKrPhone(r.phone)) : '') + '</p>' +
           '</div>' +
-          rows;
-      }
+          '<div style="flex:none;display:flex;align-items:center;gap:4px;">' + btns + '</div>' +
+        '</div>';
+      }).join('') : '<p style="margin:8px 0 0;font-size:12.5px;color:var(--quiet);">다가오는 예약이 없습니다.</p>';
+      mgrPhoneBox.innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
+          '<p style="margin:0;font-size:13.5px;font-weight:800;color:var(--text);">예약자 연락처 (' + upcoming.length + '건)</p>' +
+          (IS_WEB ? '<button type="button" class="btn small" data-act="mgr-lock" style="flex:none;height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:700;">잠금</button>' : '') +
+        '</div>' +
+        rows;
     }
 
     var resetBox = $('resetHistoryBox');
@@ -4257,9 +4283,10 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 
     var qCar = queryParam('car');
     var qTab = queryParam('tab');
+    IS_ADMIN_MODE = !IS_WEB || qTab === 'manage' || queryParam('admin') === '1';
     var sCar = ssGet(SESSION_CAR);
     var sTab = ssGet(SESSION_TAB);
-    if (qTab === 'record' || qTab === 'reserve' || qTab === 'history' || qTab === 'manage') {
+    if (qTab === 'record' || qTab === 'reserve' || qTab === 'history' || (qTab === 'manage' && IS_ADMIN_MODE)) {
       // QR·링크의 ?tab=reserve 같은 딥링크: 항상 그 탭으로 연다
       state.tab = qTab;
       ssSet(SESSION_TAB, qTab);
@@ -4268,7 +4295,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       state.tab = 'record';
       ssSet(SESSION_TAB, 'record');
     } else {
-      state.tab = (sTab === 'reserve' || sTab === 'history' || sTab === 'manage') ? sTab : 'record';
+      state.tab = (sTab === 'reserve' || sTab === 'history' || (sTab === 'manage' && IS_ADMIN_MODE)) ? sTab : 'record';
     }
     if (qCar) {
       if (state.carsById[qCar]) { state.carId = qCar; ssSet(SESSION_CAR, qCar); }
