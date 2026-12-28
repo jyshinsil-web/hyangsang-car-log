@@ -953,6 +953,23 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           <label class="field"><span class="field-label">주차비/통행료 (원)</span>
             <input id="postOther" type="text" inputmode="numeric" autocomplete="off" placeholder="0"></label>
         </div>
+        <div class="cost-grid">
+          <div class="field"><label class="field-label" for="postFuelReceiptInput">주유/충전 영수증 사진 <span class="opt">(선택)</span></label>
+            <input id="postFuelReceiptInput" type="file" accept="image/*" style="font-size:12.5px;">
+            <div id="postFuelReceiptPreview" style="margin-top:6px;display:none;">
+              <img id="postFuelReceiptImg" alt="주유 영수증 미리보기" style="width:100%;max-height:160px;object-fit:contain;border-radius:8px;border:1px solid var(--line);background:#F8FAFC;">
+              <button type="button" class="btn small danger" data-act="trip-receipt-clear" data-kind="fuel" style="margin-top:4px;min-height:28px;height:28px;padding:0 10px;font-size:11.5px;">사진 삭제</button>
+            </div>
+          </div>
+          <div class="field"><label class="field-label" for="postOtherReceiptInput">주차/통행료 영수증 사진 <span class="opt">(선택)</span></label>
+            <input id="postOtherReceiptInput" type="file" accept="image/*" style="font-size:12.5px;">
+            <div id="postOtherReceiptPreview" style="margin-top:6px;display:none;">
+              <img id="postOtherReceiptImg" alt="주차 영수증 미리보기" style="width:100%;max-height:160px;object-fit:contain;border-radius:8px;border:1px solid var(--line);background:#F8FAFC;">
+              <button type="button" class="btn small danger" data-act="trip-receipt-clear" data-kind="other" style="margin-top:4px;min-height:28px;height:28px;padding:0 10px;font-size:11.5px;">사진 삭제</button>
+            </div>
+          </div>
+        </div>
+        <p class="hint" style="margin:-2px 0 8px;">영수증 사진은 카메라로 찍거나 앨범에서 고를 수 있고, 자동으로 압축해 저장합니다.</p>
         <label class="field"><span class="field-label">특이사항 / 정비 메모 <span class="opt">(선택)</span></span>
           <textarea id="postMemo" rows="1" maxlength="1000" placeholder="예: 앞 타이어 공기압 부족, 다음 주 교체 필요"></textarea></label>
         <p class="form-err" id="postErr" role="alert" hidden></p>
@@ -1146,6 +1163,15 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     }
   }
   function ssGet(k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } }
+  function lsGetJson(k, fallback) {
+    try {
+      var v = lsGet(k);
+      if (v === null || v === undefined || v === '') return fallback;
+      var o = JSON.parse(v);
+      return (o === null || o === undefined) ? fallback : o;
+    } catch (e) { return fallback; }
+  }
+  function lsSetJson(k, obj) { lsSet(k, JSON.stringify(obj)); }
   function ssSet(k, v) { try { window.sessionStorage.setItem(k, String(v)); } catch (e) { /* ignore */ } }
   function queryParam(name) {
     var search = '';
@@ -1314,6 +1340,10 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       fuel_cost: numOrNull(raw.fuel_cost) || 0,
       other_cost: numOrNull(raw.other_cost) || 0,
       post_memo: String(raw.post_memo || '').trim(),
+      fuel_receipt_url: String(raw.fuel_receipt_url || ''),
+      other_receipt_url: String(raw.other_receipt_url || ''),
+      fuel_receipt: String(raw.fuel_receipt || ''),
+      other_receipt: String(raw.other_receipt || ''),
       updated_at: String(raw.updated_at || '')
     };
   }
@@ -1325,7 +1355,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       trip_id: t.trip_id, car_id: t.car_id, car_name: t.car_name, status: t.status, driver: t.driver,
       start_time: t.start_time, start_odo: t.start_odo, pre_check: t.pre_check, pre_memo: t.pre_memo, purpose: t.purpose,
       end_time: t.end_time, end_odo: t.end_odo === null ? '' : t.end_odo, distance: t.distance === null ? '' : t.distance,
-      fuel_cost: t.fuel_cost || 0, other_cost: t.other_cost || 0, post_memo: t.post_memo, updated_at: t.updated_at
+      fuel_cost: t.fuel_cost || 0, other_cost: t.other_cost || 0, post_memo: t.post_memo,
+      fuel_receipt_url: t.fuel_receipt_url || '', other_receipt_url: t.other_receipt_url || '', updated_at: t.updated_at
     };
   }
   function preCheckText(checks) {
@@ -1373,6 +1404,76 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       start_time: r.start_time, end_time: r.end_time, purpose: r.purpose, memo: r.memo,
       status: r.status, updated_at: r.updated_at
     };
+  }
+
+  /* 정비·소모품 점검: id, car_id, car_name, item, last_date, next_date, odo, cost, receipt(로컬 base64), receipt_url(드라이브 링크), memo, status, updated_at */
+  function normMaint(raw) {
+    var r = raw || {};
+    return {
+      id: String(r.id || ''),
+      car_id: String(r.car_id || ''),
+      car_name: String(r.car_name || '').trim(),
+      item: String(r.item || '').trim(),
+      last_date: String(r.last_date || ''),
+      next_date: String(r.next_date || ''),
+      odo: (r.odo === null || r.odo === undefined) ? '' : String(r.odo).trim(),
+      cost: (r.cost === null || r.cost === undefined) ? '' : String(r.cost).trim(),
+      receipt: String(r.receipt || ''),
+      receipt_url: String(r.receipt_url || ''),
+      memo: String(r.memo || '').trim(),
+      status: r.status === 'deleted' ? 'deleted' : 'active',
+      updated_at: String(r.updated_at || '')
+    };
+  }
+  function publicMaint(m) {
+    return {
+      id: m.id, car_id: m.car_id, car_name: m.car_name, item: m.item, last_date: m.last_date, next_date: m.next_date,
+      odo: m.odo, cost: m.cost, receipt_url: m.receipt_url || '', memo: m.memo, updated_at: m.updated_at
+    };
+  }
+  function maintReceiptSrc(m) {
+    if (!m) return '';
+    return m.receipt || m.receipt_url || '';
+  }
+
+  /* 운행 기록(주유·주차 영수증): fuel_receipt(로컬 base64) / fuel_receipt_url(드라이브 링크) */
+  function tripReceiptSrc(t, kind) {
+    if (!t) return '';
+    if (kind === 'fuel') return t.fuel_receipt || t.fuel_receipt_url || '';
+    return t.other_receipt || t.other_receipt_url || '';
+  }
+  function tripHasReceipt(t) {
+    return !!(tripReceiptSrc(t, 'fuel') || tripReceiptSrc(t, 'other'));
+  }
+  function tripReceiptKindLabel(kind) {
+    return kind === 'fuel' ? '주유/충전 영수증' : '주차/통행료 영수증';
+  }
+  function tripReceiptKindShort(kind) {
+    return kind === 'fuel' ? '주유' : '주차';
+  }
+  function tripsWithReceipts() {
+    return state.trips.filter(function (t) { return t.status === 'done' && tripHasReceipt(t); })
+      .sort(function (a, b) { return (b.start_time || '').localeCompare(a.start_time || ''); });
+  }
+  /* 이력·관리·보고서·엑셀·인쇄에 넣을 운행 영수증 목록 (최신 운행이 먼저) */
+  function tripReceiptEntries() {
+    var out = [];
+    tripsWithReceipts().forEach(function (t) {
+      ['fuel', 'other'].forEach(function (kind) {
+        var src = tripReceiptSrc(t, kind);
+        if (src) out.push({ trip: t, kind: kind, src: src });
+      });
+    });
+    return out;
+  }
+  function receiptOpenUrl(src) {
+    if (!src || src.indexOf('data:') === 0) return '';
+    var m = /[?&]id=([A-Za-z0-9_-]+)/.exec(src);
+    if (m && /drive\.google\.com/.test(src)) return 'https://drive.google.com/file/d/' + m[1] + '/view';
+    return src;
+  }
+  function receiptAmount(t, kind) {
+    return Number(kind === 'fuel' ? t.fuel_cost : t.other_cost) || 0;
   }
 
   /* ------------------------------------------------------------------
@@ -2348,6 +2449,13 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     els.postFuel.value = '';
     els.postOther.value = '';
     els.postMemo.value = '';
+    state_tripReceiptTemp.fuel = '';
+    state_tripReceiptTemp.other = '';
+    ['postFuel', 'postOther'].forEach(function (base) {
+      setReceiptPreview(base, '');
+      var inp = $(base + 'ReceiptInput');
+      if (inp) inp.value = '';
+    });
     hideFormErr(els.postErr);
     updateDistLive();
   }
@@ -2758,6 +2866,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     if (t.status === 'active') tags += '<span class="tag live"><span class="dot"></span>운행 중</span>';
     if (hasPreIssue(t)) tags += '<span class="tag bad">이상 있음</span>';
     else if (hasPostMemo(t)) tags += '<span class="tag warn">메모</span>';
+    if (tripHasReceipt(t)) tags += '<span class="tag">영수증</span>';
     var distText = t.status === 'active' ? '운행 중' : (t.distance != null ? fmtKm(t.distance) + ' km' : '— km');
     var odoText = t.end_odo != null ? fmtKm(t.start_odo) + ' → ' + fmtKm(t.end_odo) + ' km' : fmtKm(t.start_odo) + ' km 출발';
     var cost = (Number(t.fuel_cost) || 0) + (Number(t.other_cost) || 0);
@@ -2787,10 +2896,15 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
 
   /* ---------- 관리 ---------- */
   function loadMaintList() {
-    return lsKeys(PREFIX_MAINT).map(function (k) {
+    var list = [];
+    lsKeys(PREFIX_MAINT).forEach(function (k) {
       var o = lsGetJson(k, null);
-      return o && o.id ? o : null;
-    }).filter(Boolean).sort(function (a, b) {
+      if (!o || !o.id) return;
+      var nm = normMaint(o);
+      if (nm.status === 'deleted') return;
+      list.push(nm);
+    });
+    return list.sort(function (a, b) {
       var ad = a.next_date || '9999-99-99';
       var bd = b.next_date || '9999-99-99';
       return ad.localeCompare(bd);
@@ -2801,6 +2915,20 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   }
   function deleteMaintItem(id) {
     lsRemove(PREFIX_MAINT + id);
+  }
+  function pushMaintSave(item, receiptData) {
+    /*@web:start*/
+    if (IS_WEB && sync.active) {
+      var pl = publicMaint(item);
+      if (receiptData) pl.receipt_data = receiptData;
+      webPushOp('save_maint', pl);
+    }
+    /*@web:end*/
+  }
+  function pushMaintDelete(id) {
+    /*@web:start*/
+    if (IS_WEB && sync.active) webPushOp('delete_maint', { id: id });
+    /*@web:end*/
   }
   function maintDaysLeft(dateStr) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) return null;
@@ -2870,9 +2998,34 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     reader.onerror = function () { cb(''); };
     reader.readAsDataURL(file);
   }
+  /* 운행 후 기록(post)·운행 기록 수정(ed) 시트의 영수증 사진 미리보기 상태 */
+  var state_tripReceiptTemp = { fuel: '', other: '' };
+  var state_editReceiptTemp = { fuel: '', other: '' };
+  function receiptInputBase(side, kind) { return side + (kind === 'fuel' ? 'Fuel' : 'Other'); }
+  function setReceiptPreview(idBase, src) {
+    var img = $(idBase + 'ReceiptImg');
+    var box = $(idBase + 'ReceiptPreview');
+    if (img) img.src = src || '';
+    if (box) box.style.display = src ? 'block' : 'none';
+  }
+  function receiptAttachFieldHtml(idBase, kind, label, src) {
+    return '<div class="field"><label class="field-label" for="' + idBase + 'ReceiptInput">' + esc(label) + ' <span class="opt">(선택)</span></label>' +
+      '<input id="' + idBase + 'ReceiptInput" type="file" accept="image/*" style="font-size:12.5px;">' +
+      '<div id="' + idBase + 'ReceiptPreview" style="margin-top:6px;' + (src ? '' : 'display:none;') + '">' +
+        '<img id="' + idBase + 'ReceiptImg" src="' + esc(src || '') + '" alt="' + esc(label) + ' 미리보기" style="width:100%;max-height:160px;object-fit:contain;border-radius:8px;border:1px solid var(--line);background:#F8FAFC;">' +
+        '<button type="button" class="btn small danger" data-act="trip-receipt-clear" data-kind="' + kind + '" style="margin-top:4px;min-height:28px;height:28px;padding:0 10px;font-size:11.5px;">사진 삭제</button>' +
+      '</div>' +
+    '</div>';
+  }
+  /* 수정 시트에서 영수증을 바꿨는지 보고 저장할 값·서버로 보낼 사진을 정한다 */
+  function resolveEditReceipt(origSrc, nextSrc, oldUrl) {
+    if (nextSrc === origSrc) return { local: '', url: oldUrl || '', data: '', keepLocal: origSrc.indexOf('data:') === 0 ? origSrc : '' };
+    if (nextSrc && nextSrc.indexOf('data:') === 0) return { local: nextSrc, url: '', data: nextSrc, keepLocal: '' };
+    return { local: '', url: nextSrc || '', data: '', keepLocal: '' }; /* 지움(빈 값) 또는 그대로 링크 */
+  }
   function renderMaintSheet(s) {
     var existing = s.id ? lsGetJson(PREFIX_MAINT + s.id, null) : null;
-    state_maintReceiptTemp = existing ? (existing.receipt || '') : '';
+    state_maintReceiptTemp = existing ? (existing.receipt || existing.receipt_url || '') : '';
     els.sheetTitle.textContent = existing ? '점검 기록 수정' : '점검 · 소모품 기록 추가';
     var carOpts = state.cars.map(function (c) {
       var sel = (existing ? existing.car_id : (state.carId || (state.cars[0] && state.cars[0].id))) === c.id ? ' selected' : '';
@@ -3181,7 +3334,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         if (m.next_date) metaBits.push('예정 ' + m.next_date);
         if (m.odo) metaBits.push(fmtKm(m.odo) + 'km');
         if (m.cost) metaBits.push(fmtInt(m.cost) + '원');
-        if (m.receipt) metaBits.push('영수증');
+        if (maintReceiptSrc(m)) metaBits.push('영수증');
         return '<button type="button" data-act="maint-edit" data-id="' + esc(m.id) + '" style="width:100%;text-align:left;background:transparent;border:none;border-top:1px solid var(--line);padding:9px 2px;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font:inherit;color:var(--text);">' +
           '<div style="min-width:0;">' +
             '<p style="margin:0;font-size:13px;font-weight:800;">' + esc(cName) + ' · ' + esc(m.item || '점검') + '</p>' +
@@ -3198,20 +3351,56 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
               : '<button type="button" class="btn small" data-act="maint-alert-now" style="flex:none;height:28px;padding:0 9px;background:#DC2626;color:#FFFFFF;border:none;border-radius:7px;font-size:11.5px;font-weight:800;">알림 보기</button>') +
           '</div>'
         : '';
-      var mPrintGallery = mList.filter(function (m) { return !!m.receipt; }).map(function (m) {
+      var mPrintGallery = mList.filter(function (m) { return !!maintReceiptSrc(m); }).map(function (m) {
         var cObj = state.carsById[m.car_id];
         var cName = cObj ? cObj.name : (m.car_name || '차량');
         return '<div class="print-only" style="page-break-inside:avoid;margin-top:12px;padding:10px;border:1px solid #D1D5DB;border-radius:8px;">' +
           '<p style="margin:0 0 6px;font-size:12.5px;font-weight:800;">' + esc(cName) + ' · ' + esc(m.item || '점검') + (m.last_date ? ' (' + esc(m.last_date) + ')' : '') + (m.cost ? ' · ' + esc(fmtInt(m.cost)) + '원' : '') + '</p>' +
-          '<img src="' + m.receipt + '" alt="영수증" style="max-width:100%;max-height:320px;object-fit:contain;border:1px solid #E5E7EB;">' +
+          '<img src="' + esc(maintReceiptSrc(m)) + '" alt="영수증" style="max-width:100%;max-height:320px;object-fit:contain;border:1px solid #E5E7EB;">' +
+        '</div>';
+      }).join('');
+      /* 운행 기록(주유·주차) 영수증: 관리 화면 목록 + 인쇄용 갤러리 */
+      var tEntries = tripReceiptEntries();
+      var tReceiptRows = tEntries.length ? (
+        '<div style="margin-top:10px;padding-top:8px;border-top:1.5px dashed var(--line);">' +
+          '<p style="margin:0 0 2px;font-size:12.5px;font-weight:800;color:var(--text);">운행 영수증 · 주유/충전 · 주차/통행료 (' + tEntries.length + '건)</p>' +
+          tEntries.map(function (e) {
+            var t = e.trip;
+            var cObj = state.carsById[t.car_id];
+            var cName = cObj ? cObj.name : (t.car_name || '차량');
+            var amt = receiptAmount(t, e.kind);
+            var open = receiptOpenUrl(e.src);
+            return '<div style="padding:7px 0;border-top:1px solid var(--line);display:flex;gap:7px;align-items:center;">' +
+              '<img src="' + esc(e.src) + '" alt="' + esc(tripReceiptKindLabel(e.kind)) + '" loading="lazy" style="width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:#F8FAFC;flex:none;">' +
+              '<div style="min-width:0;flex:1;">' +
+                '<p style="margin:0;font-size:12.5px;font-weight:800;color:var(--text);">' + esc(cName) + ' · ' + esc(tripReceiptKindLabel(e.kind)) + (amt ? ' · ' + esc(fmtWon(amt)) : '') + '</p>' +
+                '<p style="margin:1px 0 0;font-size:11.5px;color:var(--quiet);">' + esc(fmtTripWhen(t.start_time)) + ' · ' + esc(t.driver || '') + (t.distance != null ? ' · ' + esc(fmtKm(t.distance)) + ' km' : '') + '</p>' +
+                '<div style="display:flex;gap:5px;margin-top:3px;">' +
+                  '<button type="button" class="btn small" data-act="trip-open" data-trip="' + esc(t.trip_id) + '" style="min-height:26px;height:26px;padding:0 8px;font-size:11px;">기록 보기</button>' +
+                  (open ? '<a class="btn small" href="' + esc(open) + '" target="_blank" rel="noopener" style="min-height:26px;height:26px;padding:0 8px;font-size:11px;text-decoration:none;display:inline-flex;align-items:center;">원본 열기</a>' : '') +
+                '</div>' +
+              '</div>' +
+            '</div>';
+          }).join('') +
+        '</div>'
+      ) : '';
+      var tPrintGallery = tEntries.map(function (e) {
+        var t = e.trip;
+        var cObj = state.carsById[t.car_id];
+        var cName = cObj ? cObj.name : (t.car_name || '차량');
+        var amt = receiptAmount(t, e.kind);
+        return '<div class="print-only" style="page-break-inside:avoid;margin-top:12px;padding:10px;border:1px solid #D1D5DB;border-radius:8px;">' +
+          '<p style="margin:0 0 6px;font-size:12.5px;font-weight:800;">' + esc(cName) + ' · ' + esc(tripReceiptKindLabel(e.kind)) + (amt ? ' · ' + esc(fmtInt(amt)) + '원' : '') +
+            ' (' + esc(t.start_time || '') + ' · ' + esc(t.driver || '') + ')</p>' +
+          '<img src="' + esc(e.src) + '" alt="' + esc(tripReceiptKindLabel(e.kind)) + '" style="max-width:100%;max-height:320px;object-fit:contain;border:1px solid #E5E7EB;">' +
         '</div>';
       }).join('');
       maintBox.innerHTML =
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
           '<p style="margin:0;font-size:13.5px;font-weight:800;color:var(--text);">정비 · 소모품 점검 (' + mList.length + '건)</p>' +
           '<button type="button" class="btn small key no-print" data-act="maint-add" style="flex:none;height:30px;padding:0 10px;border-radius:8px;font-size:12px;font-weight:800;">+ 기록 추가</button>' +
-        '</div>' + mAlertBar + mRows + mPrintGallery +
-        (mList.length
+        '</div>' + mAlertBar + mRows + tReceiptRows + mPrintGallery + tPrintGallery +
+        ((mList.length || tEntries.length)
           ? '<div class="stats-export-row no-print" style="margin-top:8px;grid-template-columns:1fr 1fr 1fr;">' +
               '<button type="button" class="btn small" data-act="maint-xls">엑셀(.xls)</button>' +
               '<button type="button" class="btn small" data-act="maint-report">영수증 보고서</button>' +
@@ -3585,6 +3774,14 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     if (value === undefined || value === null || value === '') return '';
     return '<div class="dl-row"><dt>' + esc(label) + '</dt><dd>' + esc(value) + '</dd></div>';
   }
+  function receiptDlRow(label, src) {
+    if (!src) return '';
+    var open = receiptOpenUrl(src);
+    return '<div class="dl-row"><dt>' + esc(label) + '</dt><dd>' +
+      '<img src="' + esc(src) + '" alt="' + esc(label) + '" style="max-width:100%;max-height:180px;object-fit:contain;border-radius:8px;border:1px solid var(--line);background:#F8FAFC;display:block;">' +
+      (open ? '<a href="' + esc(open) + '" target="_blank" rel="noopener" style="display:inline-block;margin-top:4px;font-size:12px;font-weight:800;color:#1D4ED8;">원본 열기</a>' : '') +
+      '</dd></div>';
+  }
   function renderTripSheet(s) {
     var t = tripById(s.id);
     if (!t) { closeSheet(); return; }
@@ -3610,6 +3807,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       rows += dlRow('주차비/통행료', fmtWon(t.other_cost));
       rows += dlRow('합계 비용', fmtWon((Number(t.fuel_cost) || 0) + (Number(t.other_cost) || 0)));
       rows += dlRow('특이사항 / 정비 메모', t.post_memo);
+      rows += receiptDlRow('주유/충전 영수증', tripReceiptSrc(t, 'fuel'));
+      rows += receiptDlRow('주차/통행료 영수증', tripReceiptSrc(t, 'other'));
     }
     rows += dlRow('마지막 수정', t.updated_at || '—');
 
@@ -3641,6 +3840,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     els.sheetTitle.textContent = '운행 기록 수정';
     var checks = parsePreCheck(t.pre_check);
     var done = t.status === 'done';
+    state_editReceiptTemp.fuel = tripReceiptSrc(t, 'fuel');
+    state_editReceiptTemp.other = tripReceiptSrc(t, 'other');
     var html = '<form class="sheet-form" id="editForm" novalidate data-trip="' + esc(t.trip_id) + '">' +
       fieldHtml('운전자 이름', '<input id="edDriver" type="text" maxlength="30" value="' + esc(t.driver) + '">') +
       fieldHtml('출발 시각', '<input id="edStartTime" type="datetime-local" value="' + esc(dtToInput(t.start_time)) + '">') +
@@ -3656,6 +3857,10 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         '<div class="cost-grid">' +
         fieldHtml('주유/충전비 (원)', '<input id="edFuel" type="text" inputmode="numeric" autocomplete="off" value="' + esc(t.fuel_cost ? String(t.fuel_cost) : '') + '">') +
         fieldHtml('주차비/통행료 (원)', '<input id="edOther" type="text" inputmode="numeric" autocomplete="off" value="' + esc(t.other_cost ? String(t.other_cost) : '') + '">') +
+        '</div>' +
+        '<div class="cost-grid">' +
+        receiptAttachFieldHtml('edFuel', 'fuel', '주유/충전 영수증 사진', state_editReceiptTemp.fuel) +
+        receiptAttachFieldHtml('edOther', 'other', '주차/통행료 영수증 사진', state_editReceiptTemp.other) +
         '</div>' +
         fieldHtml('특이사항 / 정비 메모', '<textarea id="edPostMemo" rows="3" maxlength="1000">' + esc(t.post_memo) + '</textarea>');
     } else {
@@ -3885,7 +4090,10 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     hideFormErr(els.postErr);
     var updated = normTrip(Object.assign({}, active, {
       status: 'done', end_time: endTime, end_odo: endOdo, distance: round1(endOdo - active.start_odo),
-      fuel_cost: fuel, other_cost: other, post_memo: memo, updated_at: nowDTs()
+      fuel_cost: fuel, other_cost: other, post_memo: memo,
+      fuel_receipt: (state_tripReceiptTemp.fuel && state_tripReceiptTemp.fuel.indexOf('data:') === 0) ? state_tripReceiptTemp.fuel : '',
+      other_receipt: (state_tripReceiptTemp.other && state_tripReceiptTemp.other.indexOf('data:') === 0) ? state_tripReceiptTemp.other : '',
+      fuel_receipt_url: '', other_receipt_url: '', updated_at: nowDTs()
     }));
     updated.updated_at = nowDTs();
     var saved = saveTrip(updated);
@@ -3893,7 +4101,12 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     lsSet(PREFIX_ODO + car.id, String(saved.end_odo));
     state.saved = { kind: 'end', tripId: saved.trip_id };
     state.prefillPre = true;
-    pushOp('end_trip', { trip_id: saved.trip_id, end_time: endTime, end_odo: endOdo, fuel_cost: fuel, other_cost: other, post_memo: memo });
+    var endPayload = { trip_id: saved.trip_id, end_time: endTime, end_odo: endOdo, fuel_cost: fuel, other_cost: other, post_memo: memo };
+    if (saved.fuel_receipt) endPayload.fuel_receipt_data = saved.fuel_receipt;
+    if (saved.other_receipt) endPayload.other_receipt_data = saved.other_receipt;
+    pushOp('end_trip', endPayload);
+    state_tripReceiptTemp.fuel = '';
+    state_tripReceiptTemp.other = '';
     /*@web:start*/
     if (IS_WEB) clearOngoingNotification(saved.car_id);
     /*@web:end*/
@@ -3947,6 +4160,10 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       checks[k] = (iss && iss.getAttribute('aria-pressed') === 'true') ? 'issue' : 'ok';
     }
     var anyIssue = CHECK_ITEMS.some(function (it) { return checks[it.key] === 'issue'; });
+    var edFuel = done ? (state_editReceiptTemp.fuel || '') : '';
+    var edOther = done ? (state_editReceiptTemp.other || '') : '';
+    var rf = done ? resolveEditReceipt(tripReceiptSrc(t, 'fuel'), edFuel, t.fuel_receipt_url) : null;
+    var ro = done ? resolveEditReceipt(tripReceiptSrc(t, 'other'), edOther, t.other_receipt_url) : null;
     var updated = normTrip(Object.assign({}, t, {
       driver: driver, start_time: startTime, start_odo: startOdo,
       pre_check: preCheckText(checks), pre_memo: $('edPreMemo').value.trim(), purpose: $('edPurpose').value.trim(),
@@ -3954,6 +4171,10 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       distance: done ? round1(endOdo - startOdo) : null,
       fuel_cost: done ? fuel : 0, other_cost: done ? other : 0,
       post_memo: done ? $('edPostMemo').value.trim() : '',
+      fuel_receipt: done ? (rf.local || rf.keepLocal) : t.fuel_receipt,
+      other_receipt: done ? (ro.local || ro.keepLocal) : t.other_receipt,
+      fuel_receipt_url: done ? rf.url : (t.fuel_receipt_url || ''),
+      other_receipt_url: done ? ro.url : (t.other_receipt_url || ''),
       updated_at: nowDTs()
     }));
     updated.updated_at = nowDTs();
@@ -3961,7 +4182,10 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     replaceTrip(saved);
     recomputeLastOdo(t.car_id);
     if (!anyIssue) { /* 메모는 남겨 둔다 */ }
-    pushOp('update_trip', publicTrip(saved));
+    var updPayload = publicTrip(saved);
+    if (done && rf.data) updPayload.fuel_receipt_data = rf.data;
+    if (done && ro.data) updPayload.other_receipt_data = ro.data;
+    pushOp('update_trip', updPayload);
     if (state.saved && state.saved.tripId === t.trip_id && state.saved.kind === 'end') state.saved = null;
     closeSheet();
     renderAll();
@@ -4046,15 +4270,18 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   }
   function exportCsv() {
     var list = filteredTrips();
-    var header = ['기록ID', '차량', '차량번호', '상태', '운전자', '출발시각', '출발주행거리(km)', '도착시각', '도착주행거리(km)', '주행거리(km)', '주유/충전비(원)', '주차비/통행료(원)', '합계비용(원)', '사전점검', '사전점검메모', '출발목적', '특이사항/정비메모', '마지막수정'];
+    var header = ['기록ID', '차량', '차량번호', '상태', '운전자', '출발시각', '출발주행거리(km)', '도착시각', '도착주행거리(km)', '주행거리(km)', '주유/충전비(원)', '주차비/통행료(원)', '합계비용(원)', '사전점검', '사전점검메모', '출발목적', '특이사항/정비메모', '마지막수정', '주유/충전영수증', '주차/통행료영수증'];
     var lines = [header.map(csvCell).join(',')];
     list.forEach(function (t) {
       var car = state.carsById[t.car_id];
+      var fuelRcpt = tripReceiptSrc(t, 'fuel');
+      var otherRcpt = tripReceiptSrc(t, 'other');
       lines.push([
         t.trip_id, car ? car.name : t.car_name, car ? car.plate : '', t.status === 'active' ? '운행 중' : '완료', t.driver,
         t.start_time, t.start_odo, t.end_time || '', t.end_odo == null ? '' : t.end_odo, t.distance == null ? '' : t.distance,
         t.fuel_cost || 0, t.other_cost || 0, (Number(t.fuel_cost) || 0) + (Number(t.other_cost) || 0),
-        t.pre_check, t.pre_memo, t.purpose, t.post_memo, t.updated_at
+        t.pre_check, t.pre_memo, t.purpose, t.post_memo, t.updated_at,
+        fuelRcpt ? receiptOpenUrl(fuelRcpt) : '', otherRcpt ? receiptOpenUrl(otherRcpt) : ''
       ].map(csvCell).join(','));
     });
     var csv = '\uFEFF' + lines.join('\r\n') + '\r\n';
@@ -4082,7 +4309,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
    * 구글 시트 연동 (웹 버전 전용)
    * ------------------------------------------------------------------ */
   /*@web:start*/
-  var sync = { url: '', active: false, busy: false, loaded: false, lastOk: null, failed: false, lastErr: '', jsonpSeq: 0, importChecked: false };
+  var sync = { url: '', active: false, busy: false, loaded: false, lastOk: null, failed: false, lastErr: '', jsonpSeq: 0, importChecked: false, maintImportChecked: false };
   function validSyncUrl(u) {
     u = String(u == null ? '' : u).trim();
     return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(u) ? u : '';
@@ -4158,6 +4385,9 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       } else {
         sync.failed = true; sync.lastErr = (err && err.message) || 'network';
         renderWebSyncUI();
+        if (op.action === 'save_maint' || op.action === 'delete_maint') {
+          toast('서버에 보내지 못해 이 기기에만 저장돼 있습니다. 연결되면 다시 보냅니다.');
+        }
       }
     });
   }
@@ -4234,12 +4464,13 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   function applyRemote(data) {
     if (!data || !Array.isArray(data.vehicles) || !Array.isArray(data.trips)) return false;
     var pending = readPending();
-    var pTrip = {}, pCar = {}, pRes = {};
+    var pTrip = {}, pCar = {}, pRes = {}, pMaint = {};
     pending.forEach(function (op) {
       var pl = op.payload || {};
       if (op.action === 'start_trip' || op.action === 'end_trip' || op.action === 'update_trip' || op.action === 'delete_trip') pTrip[pl.trip_id] = true;
       if (op.action === 'upsert_car' || op.action === 'delete_car') pCar[pl.id || pl.car_id] = true;
       if (op.action === 'create_reservation' || op.action === 'cancel_reservation') pRes[pl.res_id] = true;
+      if (op.action === 'save_maint' || op.action === 'delete_maint') pMaint[pl.id] = true;
     });
     var changed = false;
     var localCars = readCarsRaw();
@@ -4284,8 +4515,53 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     Object.keys(localResMap).forEach(function (id) {
       if (!seenRes[id] && !pRes[id]) { lsRemove(PREFIX_RES + id); changed = true; }
     });
+    if (Array.isArray(data.maintenance)) {
+      var localMaintMap = {};
+      lsKeys(PREFIX_MAINT).forEach(function (k) {
+        var o = lsGetJson(k, null);
+        if (o && o.id) localMaintMap[String(o.id)] = o;
+      });
+      var seenMaint = {};
+      var uploadLater = [];
+      data.maintenance.forEach(function (rm) {
+        var id = String((rm && rm.id) || ''); if (!id) return;
+        seenMaint[id] = true;
+        if (pMaint[id]) return;
+        var srvNorm = normMaint(rm);
+        var curRaw = localMaintMap[id];
+        var curNorm = curRaw ? normMaint(curRaw) : null;
+        if (!curNorm || JSON.stringify(curNorm) !== JSON.stringify(srvNorm)) {
+          srvNorm.synced = true;
+          lsSet(PREFIX_MAINT + id, JSON.stringify(srvNorm)); changed = true;
+        } else if (!curRaw.synced) {
+          var marked = normMaint(curRaw); marked.synced = true;
+          lsSet(PREFIX_MAINT + id, JSON.stringify(marked));
+        }
+      });
+      Object.keys(localMaintMap).forEach(function (id) {
+        if (seenMaint[id] || pMaint[id]) return;
+        var curRaw = localMaintMap[id];
+        if (curRaw.synced) { lsRemove(PREFIX_MAINT + id); changed = true; }
+        else {
+          var nm = normMaint(curRaw);
+          if (nm.item && nm.car_id) uploadLater.push(nm);
+        }
+      });
+      if (uploadLater.length) {
+        uploadLater.forEach(queueMaintUpload);
+        setTimeout(flushPending, 60);
+      }
+    }
     if (changed) reloadStateAndRender();
     return changed;
+  }
+  /* 이 기기에만 있던 점검 기록(서버에 아직 없는 것)을 save_maint 로 올리도록 큐에 넣는다 */
+  function queueMaintUpload(nm) {
+    var pl = publicMaint(nm);
+    if (nm.receipt && nm.receipt.indexOf('data:') === 0) pl.receipt_data = nm.receipt;
+    var ops = readPending();
+    ops.push({ op_id: genId('op'), action: 'save_maint', payload: pl, ts: nowDTs() });
+    writePending(ops);
   }
   function reloadStateAndRender() {
     var prevCar = state.carId;
@@ -4420,10 +4696,18 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           var mErr = $('maintErr');
           if (!mItem) { if (mErr) { mErr.textContent = '점검·소모품 항목을 입력해 주세요.'; mErr.hidden = false; } break; }
           var mCarObj = state.carsById[mCarId];
-          saveMaintItem({
+          var mTemp = state_maintReceiptTemp || '';
+          var mIsData = mTemp.indexOf('data:') === 0;
+          var mItemObj = normMaint({
             id: mid, car_id: mCarId, car_name: mCarObj ? mCarObj.name : '',
-            item: mItem, last_date: mLast, next_date: mNext, odo: mOdo, cost: mCost, receipt: state_maintReceiptTemp || '', memo: mMemo, updated_at: nowDTs()
+            item: mItem, last_date: mLast, next_date: mNext, odo: mOdo, cost: mCost,
+            receipt: mIsData ? mTemp : '', receipt_url: (mTemp && !mIsData) ? mTemp : '',
+            memo: mMemo, status: 'active', updated_at: nowDTs()
           });
+          var mPrev = lsGetJson(PREFIX_MAINT + mid, null);
+          if (mPrev && mPrev.synced) mItemObj.synced = true;
+          saveMaintItem(mItemObj);
+          pushMaintSave(mItemObj, mIsData ? mTemp : '');
           state_maintReceiptTemp = '';
           lsRemove(KEY_MAINT_SNOOZE);
           closeSheet();
@@ -4434,7 +4718,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         }
         case 'maint-delete': {
           var delId = el.getAttribute('data-id') || '';
-          if (delId) deleteMaintItem(delId);
+          if (delId) { deleteMaintItem(delId); pushMaintDelete(delId); }
           closeSheet();
           renderManage();
           toast('점검 기록을 삭제했습니다.');
@@ -4450,6 +4734,15 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           var mrPrev = $('maintReceiptPreview'); if (mrPrev) mrPrev.style.display = 'none';
           var mrImg = $('maintReceiptImg'); if (mrImg) mrImg.src = '';
           var mrInp = $('maintReceiptInput'); if (mrInp) mrInp.value = '';
+          break;
+        }
+        case 'trip-receipt-clear': {
+          var rk = el.getAttribute('data-kind') === 'other' ? 'other' : 'fuel';
+          var inEditSheet = !!(state.sheet && state.sheet.type === 'edit');
+          var rBase = receiptInputBase(inEditSheet ? 'ed' : 'post', rk);
+          if (inEditSheet) state_editReceiptTemp[rk] = ''; else state_tripReceiptTemp[rk] = '';
+          setReceiptPreview(rBase, '');
+          var rInp = $(rBase + 'ReceiptInput'); if (rInp) rInp.value = '';
           break;
         }
         case 'maint-xls': {
@@ -4469,7 +4762,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
               '<td>' + esc(st) + '</td>' +
               '<td style="text-align:right;">' + esc(m.odo || '') + '</td>' +
               '<td style="text-align:right;">' + (costN ? costN : '') + '</td>' +
-              '<td>' + (m.receipt ? '첨부됨' : '') + '</td>' +
+              '<td>' + (maintReceiptSrc(m) ? '첨부됨' : '') + '</td>' +
               '<td>' + esc(m.memo || '') + '</td>' +
             '</tr>';
           }).join('');
@@ -4480,7 +4773,36 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
               '<tr style="background:#EFF6FF;font-weight:bold;"><th>차량</th><th>점검·소모품 항목</th><th>최근 점검일</th><th>다음 예정일</th><th>상태</th><th>주행거리(km)</th><th>비용(원)</th><th>영수증</th><th>메모</th></tr>' +
               xRows +
               '<tr style="background:#F3F4F6;font-weight:bold;"><td colspan="6" style="text-align:right;">합계</td><td style="text-align:right;">' + xTotal + '</td><td colspan="2"></td></tr>' +
-            '</table></body></html>';
+            '</table>' +
+            (function () {
+              var entries = tripReceiptEntries();
+              if (!entries.length) return '';
+              var tripTotal = 0;
+              var rowsHtml = entries.map(function (e) {
+                var t = e.trip;
+                var cObj = state.carsById[t.car_id];
+                var cName = cObj ? cObj.name : (t.car_name || '차량');
+                var amt = receiptAmount(t, e.kind); tripTotal += amt;
+                var open = receiptOpenUrl(e.src);
+                return '<tr>' +
+                  '<td>' + esc(cName) + '</td>' +
+                  '<td>' + esc(t.start_time || '') + '</td>' +
+                  '<td>' + esc(t.driver || '') + '</td>' +
+                  '<td>' + esc(tripReceiptKindLabel(e.kind)) + '</td>' +
+                  '<td style="text-align:right;">' + (amt ? amt : '') + '</td>' +
+                  '<td style="text-align:right;">' + (t.distance != null ? esc(String(t.distance)) : '') + '</td>' +
+                  '<td>' + (open ? '<a href="' + esc(open) + '">원본 열기</a>' : '첨부됨') + '</td>' +
+                  '<td>' + esc(t.post_memo || '') + '</td>' +
+                '</tr>';
+              }).join('');
+              return '<h2>흥덕향상교회 차량 운행 주유 · 주차 영수증 대장</h2>' +
+                '<table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;">' +
+                  '<tr style="background:#EFF6FF;font-weight:bold;"><th>차량</th><th>출발 시각</th><th>운전자</th><th>영수증 구분</th><th>금액(원)</th><th>주행거리(km)</th><th>영수증 링크</th><th>특이사항</th></tr>' +
+                  rowsHtml +
+                  '<tr style="background:#F3F4F6;font-weight:bold;"><td colspan="4" style="text-align:right;">합계</td><td style="text-align:right;">' + tripTotal + '</td><td colspan="3"></td></tr>' +
+                '</table>';
+            })() +
+            '</body></html>';
           var xBlob = new Blob(['\uFEFF' + xHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
           downloadBlob(xBlob, '차량점검대장_' + ymd(new Date()).replace(/-/g, '') + '.xls');
           toast('엑셀(.xls) 파일을 저장했습니다.');
@@ -4497,15 +4819,44 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
             var costN = Number(m.cost) || 0; rTotal += costN;
             return '<tr><td><b>' + esc(cName) + '</b></td><td>' + esc(m.item || '') + '</td><td>' + esc(m.last_date || '') + '</td><td>' + esc(m.next_date || '') + '</td><td>' + esc(st) + '</td><td class="num">' + (m.odo ? esc(fmtKm(m.odo)) : '') + '</td><td class="num">' + (costN ? esc(fmtInt(costN)) : '') + '</td><td>' + esc(m.memo || '') + '</td></tr>';
           }).join('');
-          var rReceipts = rExp.filter(function (m) { return !!m.receipt; }).map(function (m) {
+          var rReceipts = rExp.filter(function (m) { return !!maintReceiptSrc(m); }).map(function (m) {
             var cObj = state.carsById[m.car_id];
             var cName = cObj ? cObj.name : (m.car_name || '차량');
-            return '<div class="rcpt"><h3>' + esc(cName) + ' · ' + esc(m.item || '점검') + (m.last_date ? ' (' + esc(m.last_date) + ')' : '') + (m.cost ? ' · ' + esc(fmtInt(m.cost)) + '원' : '') + '</h3><img src="' + m.receipt + '" alt="영수증"></div>';
+            return '<div class="rcpt"><h3>' + esc(cName) + ' · ' + esc(m.item || '점검') + (m.last_date ? ' (' + esc(m.last_date) + ')' : '') + (m.cost ? ' · ' + esc(fmtInt(m.cost)) + '원' : '') + '</h3><img src="' + esc(maintReceiptSrc(m)) + '" alt="영수증"></div>';
           }).join('');
+          /* 운행 주유·주차 영수증도 같은 보고서에 넣는다 */
+          var rTripEntries = tripReceiptEntries();
+          var rTripTotal = 0;
+          var rTripRows = rTripEntries.map(function (e) {
+            var t = e.trip;
+            var cObj = state.carsById[t.car_id];
+            var cName = cObj ? cObj.name : (t.car_name || '차량');
+            var amt = receiptAmount(t, e.kind); rTripTotal += amt;
+            var open = receiptOpenUrl(e.src);
+            return '<tr><td><b>' + esc(cName) + '</b></td><td>' + esc(t.start_time || '') + '</td><td>' + esc(t.driver || '') + '</td>' +
+              '<td>' + esc(tripReceiptKindLabel(e.kind)) + '</td><td class="num">' + (amt ? esc(fmtInt(amt)) : '') + '</td>' +
+              '<td class="num">' + (t.distance != null ? esc(fmtKm(t.distance)) : '') + '</td>' +
+              '<td>' + (open ? '<a href="' + esc(open) + '" target="_blank" rel="noopener">원본 열기</a>' : '첨부됨') + '</td></tr>';
+          }).join('');
+          var rTripReceipts = rTripEntries.map(function (e) {
+            var t = e.trip;
+            var cObj = state.carsById[t.car_id];
+            var cName = cObj ? cObj.name : (t.car_name || '차량');
+            var amt = receiptAmount(t, e.kind);
+            return '<div class="rcpt"><h3>' + esc(cName) + ' · ' + esc(tripReceiptKindLabel(e.kind)) + (amt ? ' · ' + esc(fmtInt(amt)) + '원' : '') +
+              ' (' + esc(t.start_time || '') + ' · ' + esc(t.driver || '') + ')</h3><img src="' + esc(e.src) + '" alt="영수증"></div>';
+          }).join('');
+          var rTripSection = rTripEntries.length
+            ? '<h2>운행 주유 · 주차 영수증</h2>' +
+              '<table><thead><tr><th>차량</th><th>출발 시각</th><th>운전자</th><th>영수증 구분</th><th class="num">금액(원)</th><th class="num">km</th><th>영수증</th></tr></thead>' +
+              '<tbody>' + rTripRows + '</tbody>' +
+              '<tfoot><tr><td colspan="4" class="num">합계</td><td class="num">' + esc(fmtInt(rTripTotal)) + '</td><td colspan="2"></td></tr></tfoot></table>' +
+              '<h2>운행 영수증 스캔본 (주유 · 주차)</h2>' + rTripReceipts
+            : '';
           var rHtml = '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
             '<title>흥덕향상교회 차량 정비·소모품 점검 보고서</title>' +
             '<style>body{font-family:-apple-system,BlinkMacSystemFont,Pretendard,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#111827;}' +
-            'h1{font-size:20px;margin:0 0 4px;}p.meta{color:#6B7280;font-size:13px;margin:0 0 16px;}' +
+            'h1{font-size:20px;margin:0 0 4px;}h2{font-size:16px;margin:22px 0 8px;}p.meta{color:#6B7280;font-size:13px;margin:0 0 16px;}' +
             'table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:20px;}th,td{border:1px solid #D1D5DB;padding:7px 8px;text-align:left;}' +
             'th{background:#EFF6FF;}tfoot td{background:#F3F4F6;font-weight:800;}.num{text-align:right;white-space:nowrap;}' +
             '.rcpt{page-break-inside:avoid;border:1px solid #D1D5DB;border-radius:8px;padding:12px;margin:14px 0;}' +
@@ -4518,7 +4869,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
             '<table><thead><tr><th>차량</th><th>점검·소모품 항목</th><th>최근 점검일</th><th>다음 예정일</th><th>상태</th><th class="num">km</th><th class="num">비용(원)</th><th>메모</th></tr></thead>' +
             '<tbody>' + rRows + '</tbody>' +
             '<tfoot><tr><td colspan="6" class="num">합계</td><td class="num">' + esc(fmtInt(rTotal)) + '</td><td></td></tr></tfoot></table>' +
-            (rReceipts ? '<h2>첨부 영수증 스캔본</h2>' + rReceipts : '<p class="meta">첨부된 영수증 사진이 없습니다.</p>') +
+            (rReceipts ? '<h2>첨부 영수증 스캔본</h2>' + rReceipts : '<p class="meta">첨부된 정비 영수증 사진이 없습니다.</p>') +
+            rTripSection +
             '</body></html>';
           var rBlob = new Blob([rHtml], { type: 'text/html;charset=utf-8' });
           downloadBlob(rBlob, '차량점검_영수증보고서_' + ymd(new Date()).replace(/-/g, '') + '.html');
@@ -4533,7 +4885,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
             var st = d === null ? '' : (d < 0 ? ('기한 ' + (-d) + '일 지남') : (d === 0 ? '오늘 예정' : ('D-' + d)));
             var cObj = state.carsById[m.car_id];
             var cName = cObj ? cObj.name : (m.car_name || '차량');
-            mLines.push([cName, m.item || '', m.last_date || '', m.next_date || '', st, m.odo || '', m.cost || '', m.receipt ? '첨부됨' : '', m.memo || ''].map(csvCell).join(','));
+            mLines.push([cName, m.item || '', m.last_date || '', m.next_date || '', st, m.odo || '', m.cost || '', maintReceiptSrc(m) ? '첨부됨' : '', m.memo || ''].map(csvCell).join(','));
           });
           var mBlob = new Blob(['\uFEFF' + mLines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
           downloadBlob(mBlob, '차량점검기록_' + ymd(new Date()).replace(/-/g, '') + '.csv');
@@ -4875,6 +5227,20 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
   function onFieldChange(e) {
     var t = e.target;
     if (!t || !t.id) return;
+    var recPick = /^(post|ed)(Fuel|Other)ReceiptInput$/.exec(t.id);
+    if (recPick) {
+      if (t.files && t.files[0]) {
+        var rSide = recPick[1];
+        var rKind = recPick[2].toLowerCase();
+        compressReceiptFile(t.files[0], function (dataUrl) {
+          if (!dataUrl) { toast('이미지 파일을 읽지 못했습니다.'); return; }
+          if (rSide === 'ed') state_editReceiptTemp[rKind] = dataUrl; else state_tripReceiptTemp[rKind] = dataUrl;
+          setReceiptPreview(receiptInputBase(rSide, rKind), dataUrl);
+          toast((rKind === 'fuel' ? '주유/충전' : '주차/통행료') + ' 영수증 사진을 첨부했습니다.');
+        });
+      }
+      return;
+    }
     if (t.id === 'maintReceiptInput' && t.files && t.files[0]) {
       compressReceiptFile(t.files[0], function (dataUrl) {
         if (!dataUrl) { toast('이미지 파일을 읽지 못했습니다.'); return; }
