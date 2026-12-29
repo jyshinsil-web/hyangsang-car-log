@@ -3068,6 +3068,20 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
       '</div>';
   }
 
+  /* 관리자 메모장 ↔ 구글 시트(관리자메모 탭) — 웹 빌드에서만 adminMemoHooks 가 채워진다 */
+  var adminMemoHooks = null;
+  var adminMemoState = { lastPull: 0, lastErr: '', pullErr: false, pushing: false };
+  function adminMemoRemoteOn() { return !!(adminMemoHooks && adminMemoHooks.active && adminMemoHooks.active()); }
+  function adminMemoStoreNote() { return adminMemoRemoteOn() ? '구글 시트 연동 · 관리자 전용' : '이 기기 저장'; }
+  function adminMemoStatusText(ts) {
+    if (adminMemoRemoteOn()) {
+      if (adminMemoState.pushing) return '시트 저장 중…';
+      if (adminMemoState.lastErr) return '시트 저장 실패 · 이 기기에만 저장됨';
+      if (adminMemoState.pullErr) return (ts ? '시트 저장: ' + String(ts).slice(0, 16) + ' · ' : '') + '시트 불러오기 실패';
+      return ts ? '시트 저장: ' + String(ts).slice(0, 16) : '시트에 저장된 메모 없음';
+    }
+    return ts ? '저장: ' + String(ts).slice(0, 16) : '미저장';
+  }
   function renderManage() {
     var managePanel = $('tab-manage');
     var gate = $('manageLockGate');
@@ -3509,13 +3523,13 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         memoCard.innerHTML =
           '<div class="card-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">' +
             '<h2 class="card-title" style="margin:0;">관리자 메모장</h2>' +
-            '<span id="adminMemoStatus" style="font-size:11.5px;color:var(--quiet);">' + (memoTs ? '저장: ' + esc(memoTs) : '미저장') + '</span>' +
+            '<span id="adminMemoStatus" style="font-size:11.5px;color:var(--quiet);">' + esc(adminMemoStatusText(memoTs)) + '</span>' +
           '</div>' +
           '<textarea id="adminMemoInput" rows="5" placeholder="차량 관련 메모, 정비 예정, 전달 사항, 특이사항 등을 자유롭게 적어 두세요."' +
           ' style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);font-size:14px;line-height:1.5;resize:vertical;font-family:inherit;">' +
           esc(memoText) + '</textarea>' +
           '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;">' +
-            '<span id="adminMemoCount" style="font-size:11.5px;color:var(--quiet);">' + memoText.length + '자 · 이 기기 저장</span>' +
+            '<span id="adminMemoCount" style="font-size:11.5px;color:var(--quiet);">' + esc(memoText.length + '자 · ' + adminMemoStoreNote()) + '</span>' +
             '<div style="display:flex;gap:6px;">' +
               '<button type="button" class="btn small" data-act="admin-memo-clear" style="height:34px;padding:0 12px;font-size:12.5px;">비우기</button>' +
               '<button type="button" class="btn key small" data-act="admin-memo-save" style="height:34px;padding:0 14px;font-size:12.5px;font-weight:800;">저장</button>' +
@@ -3529,6 +3543,8 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           });
         }
       }
+      /* 웹 관리자 모드: 관리 화면을 열 때·잠금 해제할 때 구글 시트의 메모를 불러온다 */
+      if (adminMemoHooks && adminMemoHooks.pull) adminMemoHooks.pull(false);
     }
 
     renderQr();
@@ -4473,6 +4489,7 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
         afterRemoteApplied();
       }
       renderWebSyncUI();
+      pullAdminMemo(true);
     }, function (err) {
       sync.failed = true; sync.lastErr = (err && err.message) || 'network';
       renderWebSyncUI();
@@ -4672,6 +4689,85 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
     flushPending();
     syncPull();
   }
+
+  /* ---------- 관리자 메모장 ↔ 구글 시트 ‘관리자메모’ 탭 (관리자 전용) ---------- */
+  var adminMemoSync = { loading: false, pushSeq: 0 };
+  function adminMemoRemoteActive() { return !!(sync.active && IS_ADMIN_MODE && isMgrUnlocked()); }
+  function applyAdminMemoUI(text, ts) {
+    var memoEl = $('adminMemoInput');
+    if (memoEl && document.activeElement !== memoEl) memoEl.value = text;
+    var cnt = $('adminMemoCount');
+    if (cnt) cnt.textContent = text.length + '자 · ' + adminMemoStoreNote();
+    var st = $('adminMemoStatus');
+    if (st) st.textContent = adminMemoStatusText(ts);
+  }
+  function updateAdminMemoUI() {
+    var cur = lsGetJson(KEY_ADMIN_MEMO, null) || { text: '', updated_at: '' };
+    var cnt = $('adminMemoCount');
+    if (cnt) cnt.textContent = String(cur.text || '').length + '자 · ' + adminMemoStoreNote();
+    var st = $('adminMemoStatus');
+    if (st) st.textContent = adminMemoStatusText(String(cur.updated_at || ''));
+  }
+  function pullAdminMemo(force) {
+    if (!adminMemoRemoteActive()) return;
+    if (adminMemoSync.loading || adminMemoState.pushing) return;
+    var memoEl = $('adminMemoInput');
+    if (memoEl && document.activeElement === memoEl) return; /* 입력 중에는 덮어쓰지 않는다 */
+    var nowMs = Date.now();
+    if (!force && adminMemoState.lastPull && nowMs - adminMemoState.lastPull < 5000) return;
+    adminMemoSync.loading = true;
+    adminMemoState.lastPull = nowMs;
+    var url = sync.url + '?action=admin_memo&pin=' + encodeURIComponent(MANAGER_PIN) + '&_=' + nowMs;
+    fetch(url, { method: 'GET', redirect: 'follow', cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (j) {
+        adminMemoSync.loading = false;
+        if (!j || j.ok !== true) throw new Error((j && j.error && j.error.message) || '요청 실패');
+        if (adminMemoState.pushing) return; /* 저장 중에 도착한 이전 응답은 무시 */
+        var text = String((j.data && j.data.text) || '');
+        var ts = String((j.data && j.data.updated_at) || '');
+        lsSetJson(KEY_ADMIN_MEMO, { text: text, updated_at: ts });
+        adminMemoState.pullErr = false;
+        applyAdminMemoUI(text, ts);
+      }, function (err) {
+        adminMemoSync.loading = false;
+        adminMemoState.pullErr = true;
+        adminMemoState.lastErr = '';
+        updateAdminMemoUI();
+      });
+  }
+  function pushAdminMemo(text, ts) {
+    if (!adminMemoRemoteActive()) return false;
+    adminMemoSync.pushSeq++;
+    var seq = adminMemoSync.pushSeq;
+    adminMemoState.pushing = true;
+    adminMemoState.lastErr = '';
+    adminMemoState.pullErr = false;
+    updateAdminMemoUI(); /* 상태: 시트 저장 중… */
+    syncPost({ action: 'save_admin_memo', payload: { pin: MANAGER_PIN, text: text, updated_at: ts } }).then(function (res) {
+      if (seq !== adminMemoSync.pushSeq) return;
+      adminMemoState.pushing = false;
+      var data = (res && res.data) || {};
+      var savedText = data.text !== undefined && data.text !== null ? String(data.text) : text;
+      var savedTs = data.updated_at ? String(data.updated_at) : ts;
+      lsSetJson(KEY_ADMIN_MEMO, { text: savedText, updated_at: savedTs });
+      adminMemoState.lastPull = Date.now();
+      applyAdminMemoUI(savedText, savedTs);
+      toast(savedText ? '메모를 구글 시트에 저장했습니다.' : '메모를 비우고 구글 시트에 반영했습니다.');
+    }, function (err) {
+      if (seq !== adminMemoSync.pushSeq) return;
+      adminMemoState.pushing = false;
+      adminMemoState.lastErr = (err && err.message) || 'network';
+      updateAdminMemoUI();
+      toast('구글 시트에 저장하지 못해 이 기기에만 저장했습니다.');
+    });
+    return true;
+  }
+  adminMemoHooks = {
+    active: function () { return !!sync.active; },
+    pull: pullAdminMemo,
+    push: pushAdminMemo
+  };
   /*@web:end*/
 
   /* ------------------------------------------------------------------
@@ -4708,12 +4804,18 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           if (!IS_ADMIN_MODE || !isMgrUnlocked()) { toast('관리자 전용 기능입니다.'); break; }
           var mInput = $('adminMemoInput');
           if (!mInput) break;
-          var mTs = nowDTs().slice(0, 16).replace('T', ' ');
+          var mTs = nowDTs();
           lsSetJson(KEY_ADMIN_MEMO, { text: mInput.value, updated_at: mTs });
+          adminMemoState.lastErr = '';
+          adminMemoState.pullErr = false;
+          if (adminMemoRemoteOn() && adminMemoHooks.push && adminMemoHooks.push(mInput.value, mTs)) {
+            /* 구글 시트 저장 결과는 pushAdminMemo 가 상태 문구·토스트로 알려 준다 */
+            break;
+          }
           var mStat = $('adminMemoStatus');
-          if (mStat) mStat.textContent = '저장: ' + mTs;
+          if (mStat) mStat.textContent = adminMemoStatusText(mTs);
           var mCnt = $('adminMemoCount');
-          if (mCnt) mCnt.textContent = mInput.value.length + '자 · 이 기기 저장';
+          if (mCnt) mCnt.textContent = mInput.value.length + '자 · ' + adminMemoStoreNote();
           toast('메모를 저장했습니다.');
           break;
         }
@@ -4745,11 +4847,18 @@ input[type=date]::-webkit-date-and-time-value, input[type=time]::-webkit-date-an
           cBtn.style.color = '';
           cBtn.style.borderColor = '';
           cInput.value = '';
+          adminMemoState.lastErr = '';
+          adminMemoState.pullErr = false;
+          if (adminMemoRemoteOn() && adminMemoHooks.push) {
+            var cTs = nowDTs();
+            lsSetJson(KEY_ADMIN_MEMO, { text: '', updated_at: cTs });
+            if (adminMemoHooks.push('', cTs)) break;
+          }
           lsSetJson(KEY_ADMIN_MEMO, { text: '', updated_at: '' });
           var cStat = $('adminMemoStatus');
-          if (cStat) cStat.textContent = '미저장';
+          if (cStat) cStat.textContent = adminMemoStatusText('');
           var cCnt = $('adminMemoCount');
-          if (cCnt) cCnt.textContent = '0자 · 이 기기 저장';
+          if (cCnt) cCnt.textContent = '0자 · ' + adminMemoStoreNote();
           toast('메모를 비웠습니다.');
           break;
         }
